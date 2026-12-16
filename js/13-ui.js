@@ -1,6 +1,6 @@
 /* ---------- panels ---------- */
-let menu;const panel=h=>{$('#pn').classList.remove('half');$('#pn').innerHTML=h;$('#pn').hidden=false;$('#hud').hidden=true;mode='panel';unlock();for(const r of $('#pn').querySelectorAll('[data-r]'))r.oninput=()=>{ST[r.dataset.r]=+r.value;r.previousElementSibling.textContent=r.dataset.f=='%'?Math.round(r.value*100)+'%':r.value;setST()};for(const b of $('#pn').querySelectorAll('[data-a]'))b.onclick=()=>PA[b.dataset.a](b.dataset.v)};
-const close=()=>{wearOn=false;camIdle=0;$('#pn').hidden=true;$('#hud').hidden=false;mode='play';hudU();save();lock()};
+let menu;const panel=h=>{$('#pn').classList.remove('half');$('#pn').innerHTML=h;$('#pn').hidden=false;$('#hud').hidden=true;mode='panel';for(const r of $('#pn').querySelectorAll('[data-r]'))r.oninput=()=>{ST[r.dataset.r]=+r.value;r.previousElementSibling.textContent=r.dataset.f=='%'?Math.round(r.value*100)+'%':r.value;setST()};for(const b of $('#pn').querySelectorAll('[data-a]'))b.onclick=()=>PA[b.dataset.a](b.dataset.v)};
+const close=()=>{wearOn=false;camIdle=0;$('#pn').hidden=true;$('#hud').hidden=false;mode=bt?'battle':'play';hudU();if(!bt)save()};
 const row=(t,s,b,a,v,dis)=>`<div class="row"><div><b>${t}</b><small>${s}</small></div><button class="btn" data-a="${a}" data-v="${v}" ${dis?'disabled':''}>${b}</button></div>`;
 const head=(t)=>`<div class="tp"><h1 class="f">${t}</h1><button class="btn s" data-a="close">Close</button></div>`;
 const shop=()=>{lastShop=shop;const st=$('#pn').scrollTop;const c=cost;panel(head('Marat’s kiosk')+`<p>You have <b>${fmt(G.rub)} rub</b> and <b>$${G.usd}</b>. One dollar is ${fmt(rate())} rub. It was less when you walked up.</p>

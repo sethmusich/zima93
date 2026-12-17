@@ -1,2 +1,5 @@
 .DS_Store
 node_modules/
+desktop/out/
+desktop/stage/
+.playwright-mcp/

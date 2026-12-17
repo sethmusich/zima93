@@ -1,0 +1,19 @@
+{
+  "name": "zima93",
+  "productName": "Zima 93",
+  "version": "0.1.0",
+  "description": "Zima 93 as a desktop app",
+  "private": true,
+  "main": "main.js",
+  "scripts": {
+    "start": "node build.mjs --stage && electron stage",
+    "mac": "node build.mjs darwin arm64",
+    "mac-intel": "node build.mjs darwin x64",
+    "win": "node build.mjs win32 x64",
+    "linux": "node build.mjs linux x64"
+  },
+  "devDependencies": {
+    "@electron/packager": "20.3.1",
+    "electron": "45.8.0"
+  }
+}

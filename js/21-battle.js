@@ -1,7 +1,7 @@
 /* ---------- fights on screen ----------
    js/20-rules.js decides what happens; this file plays it out in the street: camera, animation, mouse and buttons. */
 let bt=null,graceT=0;
-const FNAME={gop:'Cold one',bat:'Bat',boss:'The Stoker'},FDMG={gop:7,bat:11,boss:32};
+const FNAME={gop:'Cold one',bat:'Bat',boss:'The big one'},FDMG={gop:7,bat:11,boss:32};
 const ACTN=[['attack','Attack','act'],['shoot','Shoot','act'],['heavy','Heavy swing','act',FR.heavyCost],['hurl','Throw','act',FR.hurlCost],['guard','Guard','act'],['run','Run','act'],['shove','Shove','qk'],['bottle','Bottle','qk'],['item','Item','qk'],['dog','Sharik','qk']];
 /* the buttons you have right now; their place in the list is their key */
 const acts_=()=>ACTN.filter(a=>a[0]!='shoot'||G.gear.gun);
@@ -143,4 +143,4 @@ const battleCam=dt=>{const b=bt,E=b.E,U=[E.me,...E.live()].filter(u=>u.c),w=b.wh
  const c=Math.cos(b.p),j=shake*.25,g0=b.gy=lp(b.gy===undefined?gy(b.fx,b.fz):b.gy,gy(b.fx,b.fz),e);/* aim a little nearer than the middle, so that the buttons do not cover anybody */if(b.sh===undefined){b.sh=.1;b.zm=1}const sx=Math.sin(camY)*b.D*b.sh,sz=Math.cos(camY)*b.D*b.sh;cam.position.set(b.fx+sx+Math.sin(camY)*c*b.D+(Math.random()-.5)*j,g0+1+Math.sin(b.p)*b.D+(Math.random()-.5)*j,b.fz+sz+Math.cos(camY)*c*b.D+(Math.random()-.5)*j);if(Math.abs(cam.fov-50)>.05){cam.fov=lp(cam.fov,50,.1);cam.updateProjectionMatrix()}overG();cam.lookAt(b.fx+sx,g0-.1,b.fz+sz);cam.updateMatrixWorld();
  /* keep everybody between the boxes at the top and the buttons below */let hi=-9,lo=9;for(const u of U){const y=gy(u.c.x,u.c.z);hi=Math.max(hi,camV.set(u.c.x,y+1.9,u.c.z).project(cam).y);lo=Math.min(lo,camV.set(u.c.x,y,u.c.z).project(cam).y)}const k=Math.min(dt,.05);b.sh=cl(b.sh+k*.5*(Math.max(0,-.5-lo)-Math.max(0,hi-.46)),-.12,.26);b.zm=cl(b.zm+k*.8*(hi-lo-.98),1,1.4)};
 /* whoever is close enough to jump */
-const prey=()=>{let b=null,d=3.6;for(const f of foes){if(f.st=='ko'||f.leave||f.gone||f.boss&&G.q<10||f.passive&&f.grp=='metro'&&G.q<7)continue;const e=hyp(f.x-P.x,f.z-P.z)-f.r;if(e<d){d=e;b=f}}return b};
+const prey=()=>{let b=null,d=3.6;for(const f of foes){if(f.st=='ko'||f.gone)continue;const e=hyp(f.x-P.x,f.z-P.z)-f.r;if(e<d){d=e;b=f}}return b};

@@ -10,7 +10,7 @@ const drone=(f,t,d,v)=>{const q=AC.createBiquadFilter(),g=AC.createGain();q.type
 const keys=(n,t,v)=>{const f=mf(n);for(const[k,e]of[[0,1],[.42,.38],[.84,.16]]){tone(f,t+k,1.5,v*e,'sine');tone(f*1.006,t+k,1.1,v*e*.5,'triangle');tone(f*2.01,t+k,.4,v*e*.2,'sine')}};
 const music=()=>{if(!AC)return;out.gain.value=mute?0:.65*ST.vol;if(AC.state!='running')return;while(nextN<AC.currentTime+.2){const t=nextN,F=!!bt,o=ow>.5;
  if(beat%16==0)drone(o?41:warm?65.4:[55,51.9,49,51.9][beat/16%4],t,9,o?.17:.12);
- if(!F&&!o&&MEL[beat%32])keys(MEL[beat%32]-(warm?0:12),t,.13);if((G.song||warm)&&!F&&SONG[beat%16]&&beat%32>15)keys(SONG[beat%16],t,.06);
+ if(!F&&!o&&MEL[beat%32])keys(MEL[beat%32]-(warm?0:12),t,.13);if(warm&&!F&&SONG[beat%16]&&beat%32>15)keys(SONG[beat%16],t,.06);
  if(o&&Math.random()<.22)hiss(t,1.2,.16,rr(300,900));if(o&&Math.random()<.12){tone(rr(700,1300),t,1.6,.035,'sawtooth',rr(300,600))}
  if(F)for(const k of[0,.25]){if((beat+(k?1:0))%2==0||k==0)tone(64,t+k,.2,.55,'sine',34);hiss(t+k+.12,.09,.22,[2600,1400,3400][Math.floor(Math.random()*3)])}beat++;nextN+=.5}};
 

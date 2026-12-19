@@ -26,7 +26,7 @@ The cold ones notice you from further away when your flashlight is on. Gamepads 
 
 ## The town
 
-Monmouth, about 2.3 by 2 km of it: Monmouth Center on Main Street (Cumston Hall, the Kwik Shop, the fire and police stations, Leone’s, the general store and the thrift shop), the Academy and the fairgrounds across from it, North Monmouth and the Tex Tech mill on Route 202, East Monmouth, and the frozen ponds: Cochnewagon, Wilson Pond and Annabessacook. You can walk out on the ice. Route 202 runs across the north; Main Street, Academy Road, Blaisdell, Berry, Maple, Sanborn, Old Lewiston Road, Wilson Pond Road and Beach Road join it all up.
+Monmouth, about 2.3 by 2 km of it: Monmouth Center on Main Street (Cumston Hall, the Kwik Shop, the fire and police stations, Leone’s, the general store and the thrift shop), the Academy and the fairgrounds across from it, North Monmouth and the Tex Tech mill on Route 202, East Monmouth, and the frozen ponds: Cochnewagon, Wilson Pond and Annabessacook. You can walk out on the ice. Route 202 runs across the north; Main Street, Academy Road, Blaisdell, Berry, Maple, Sanborn, Annabessacook Road, Waugan Road, Wilson Pond Road and Beach Road join it all up.
 
 On the map (M), scroll to zoom, drag to move and click to set a marker. Hollow squares are towns you have not reached yet.
 

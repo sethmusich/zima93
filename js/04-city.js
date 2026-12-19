@@ -2,7 +2,7 @@
    Outside, everything is built only when you come near it: 22-country.js turns each TOWN entry [x, z, build] into a job.
    The places are worked out here, before the rest of the game starts, because doors, bins, benches and the map need them from the start.
    Inside a build function, 0,0 is the entry's own x, z and the ground there; ry turns are quarter turns, 0 faces south. */
-const DOORS=[],LOOT=[],SPOTS=[],BULBS=[],METRO=[],TOWN=[],LIT=[],MAPR=[],FOOT=[],PARKED=[];let TITLE_=null;
+const DOORS=[],LOOT=[],SPOTS=[],BULBS=[],METRO=[],TOWN=[],LIT=[],MAPR=[],FOOT=[],PARKED=[];let TITLE_=null;const MILL={};
 /* a point beside Main Street: z is how far south, off how far to the side (west is negative) */
 const MAIN=ROADL[1].P,onMain=(z,off=0)=>{let i=0;while(i<MAIN.length-2&&MAIN[i+1][1]>z)i++;const[a,b]=MAIN[i],[c,d]=MAIN[i+1],t=(b-z)/((b-d)||1),l=hyp(c-a,d-b)||1;return[lp(a,c,t)+(-(d-b)/l)*off,z+((c-a)/l)*off]};
 /* face: the quarter turn whose front looks most nearly along dx, dz */
@@ -54,9 +54,10 @@ const looted=(x,z,k,ry,dx=0,dz=0)=>{LOOT.push({x:x+dx,z:z+dz,k})};
 /* ---------- Monmouth Center: Main Street from Academy Road down to Pleasant Street ---------- */
 const E_=-PI/2,W_=PI/2;/* buildings on the west side face east, and the other way round */
 /* the Kwik Shop, on the corner of Academy Road, with two pumps under a canopy. Repairs are done here too */
-const KWIK={};{const[x,z]=onMain(366,-25),[px,pz]=onMain(366,-12);Object.assign(KWIK,{x:x+6.4,z:z+2.6,ry:W_,px,pz});town(x,z,15,11,W_,()=>{store(W_,{w:15,d:11,h:4,k:'st',c:'#d8d2c4',name:'KWIK SHOP',sc:'#a5202a',lit:1});bins(-3,-7.4);crate(2,-7.2)});
+/* it stands in the wedge where Academy Road splits off Main Street, the pumps out at the point */
+const KWIK={};{const x=-652,z=314,px=-642,pz=335;Object.assign(KWIK,{x:x+2.6,z:z+6.4,ry:0,px,pz});town(x,z,15,11,0,()=>{store(0,{w:15,d:11,h:4,k:'st',c:'#d8d2c4',name:'KWIK SHOP',sc:'#a5202a',lit:1});bins(-9.4,-2);crate(-9.2,2)});
  thing(px,pz,()=>{const H=4.6;for(const a of[-4,4])for(const b of[-3,3]){put('ir',cyl(.12,.12,H,10),a,H/2,b,'#c8c8c4');round(a,b,.2)}put('cr',box(10,.5,8.6),0,H+.25,0,'#e8e4dc');put('vc',box(10.1,.2,8.7),0,H+.05,0,'#a5202a');put('sn',sc(10,.4,8.6),0,H+.65,0,'#e6e6ee');for(const q of[-3,3])for(const e of[-2.5,2.5])put('wl',box(1.2,.03,.3),q,H-.02,e,'#fff');for(const b of[-1.6,1.6]){put('cn',box(1.1,.16,2.2),0,.08,b,'#8f8b86');put('ir',rb(.6,1.6,.9,.3),0,.95,b,'#d8d4cc');put('vc',box(.62,.5,.7),0,1.25,b,'#a5202a');put('vc',box(.64,.24,.5),0,1.5,b,'#16181a');solid(0,b,.7,1,1.6)}const s=sprite('#f4f8ff',10,.55);s.position.set(0,H-.5,0);S.add(s)});
- LOOT.push({x:x-3,z:z-7.4,k:'bin'},{x:x+2,z:z-7.2,k:'crate'});LIT.push([px,pz,9]);FOOT.push([px,pz,8])}
+ LOOT.push({x:x-9.4,z:z-2,k:'bin'},{x:x-9.2,z:z+2,k:'crate'});LIT.push([px,pz,9]);FOOT.push([px,pz,8])}
 /* Cumston Hall: the town hall and library, 1900, wooden, painted cream, with its tower on the corner */
 {const[x,z]=onMain(382,25),W=22,D=17;town(x,z,W,D,E_,()=>{const ry=E_,F=WALL_(0,0,ry),c='#e2d4ae',b=.9,yw=b+7.4,yr=yw+4;
  [[0,D/2,0,W],[0,-D/2,PI,W],[W/2,0,PI/2,D],[-W/2,0,-PI/2,D]].forEach(([u,v,a,L],s)=>{const G=WALL_(u*F.c+v*F.s,-u*F.s+v*F.c,ry+a),H=[],n=Math.round(L/3.4);for(let i=0;i<n;i++){const q=-L/2+(i+.5)*L/n;if(s==0&&Math.abs(q)<1.8)continue;H.push([q-.6,q+.6,b+.9,b+2.9]);H.push([q-.6,q+.6,b+4.4,b+6.6])}if(s==0)H.push([-1.4,1.4,b,b+3.2]);
@@ -87,7 +88,7 @@ const GSTORE={};{const[x,z]=onMain(498,16),W=14,D=11;const[dx,dz]=doorAt(x,z,E_,
  BENCH.push([...doorAt(x,z,E_,-4.5,D/2+1.6),E_]);for(const[u,v,k]of[[W/2+1.4,1,'crate'],[W/2+1.4,-3,'bin']]){const[a,b]=doorAt(x,z,E_,u,v);LOOT.push({x:a,z:b,k})}}
 /* street lamps down Main Street, and the parked cars */
 for(let z=350;z<540;z+=30){const s=(z/30)%2<1?-1:1,[x,q]=onMain(z,s*6.4);thing(x,q,()=>lampAt(0,0,s<0?W_:E_))}
-PARKED.push([...onMain(448,-6.2),-PI/2,'#7a2f34'],[...onMain(464,-6.2),-PI/2,'#2c3a4c'],[...onMain(490,6.2),PI/2,'#c9c2b4'],[...onMain(506,6.2),PI/2,'#3a4a3c'],[...onMain(368,-12),PI/2,'#8a8f92'],[...onMain(431,-6.2),-PI/2,'#d8d4cc']);
+PARKED.push([...onMain(448,-6.2),-PI/2,'#7a2f34'],[...onMain(464,-6.2),-PI/2,'#2c3a4c'],[...onMain(490,6.2),PI/2,'#c9c2b4'],[...onMain(506,6.2),PI/2,'#3a4a3c'],[KWIK.px+1.6,KWIK.pz,0,'#8a8f92'],[...onMain(431,-6.2),-PI/2,'#d8d4cc']);
 
 /* ---------- the rest of the town and the country ---------- */
 /* Monmouth Academy: brick, two floors, the gym on the end */
@@ -102,7 +103,7 @@ PARKED.push([...onMain(448,-6.2),-PI/2,'#7a2f34'],[...onMain(464,-6.2),-PI/2,'#2
 {const s=SITES.beach;town(s.x+12,s.z-6,6,4,W_,()=>{house(W_,{w:6,d:4,fl:1,c:'#7c5a46',sh:0,roof:'#2f3a33',pitch:.4,wreath:0});board('CENTER BEACH|NO LIFEGUARD ON DUTY',4,7,W_,2.8,1.2,'#24477a','#fff',2)});
  thing(s.x-14,s.z+4,()=>{const y=-gy(s.x-14,s.z+4)+ICEY+.05;for(const a of[-.5,.5])for(const b of[-.5,.5])put('wo',box(.12,2.4,.12),a,y+1.2,b,'#efebe2',0,a*.1,b*.1);put('wo',box(1.1,.1,.8),0,y+2.3,0,'#efebe2');put('wo',box(1.1,.7,.08),0,y+2.7,-.4,'#efebe2');round(0,0,.6)});BENCH.push([s.x+16,s.z+2,W_]);thing(s.x+16,s.z+2,()=>scanAt('bench',0,0,W_))}
 /* ice shacks on Wilson Pond; one chimney smokes */
-{for(const[x,z,c]of[[-880,-800,'#7a3a30'],[-905,-814,'#3a4a5a'],[-858,-822,'#6a6a4a'],[-932,-800,'#8a7a66']]){thing(x,z,()=>{const y=-gy(x,z)+ICEY+.08,F=WALL_(0,0,0);for(const[a,W]of[[0,2.4],[PI/2,1.8],[PI,2.4],[-PI/2,1.8]]){const G=WALL_(Math.sin(a)*(a%PI?1.2:.9),Math.cos(a)*(a%PI?1.2:.9),a);bx('bd',G,-W/2,W/2,y,y+2.1,-.03,.02,c,'f')}quad_('cr',F,[-1.4,y+2.1,1.1],[1.4,y+2.1,1.1],[1.4,y+2.5,-1.1],[-1.4,y+2.5,-1.1],'#6a6e70');put('sn',sc(2.8,.2,2.2),0,y+2.45,0,'#e6e6ee',0,.18);put('ir',cyl(.06,.06,1.2,8),.6,y+2.9,-.4,'#2a2a2c');solid(0,0,1.8,2.4,2.2)});MAPR.push([x-1.2,z-.9,2.4,1.8])}}
+{for(const[x0,z0,c]of[[-880,-800,'#7a3a30'],[-905,-814,'#3a4a5a'],[-858,-822,'#6a6a4a'],[-932,-800,'#8a7a66']]){const[x,z]=WP([x0,z0]);thing(x,z,()=>{const y=-gy(x,z)+ICEY+.08,F=WALL_(0,0,0);for(const[a,W]of[[0,2.4],[PI/2,1.8],[PI,2.4],[-PI/2,1.8]]){const G=WALL_(Math.sin(a)*(a%PI?1.2:.9),Math.cos(a)*(a%PI?1.2:.9),a);bx('bd',G,-W/2,W/2,y,y+2.1,-.03,.02,c,'f')}quad_('cr',F,[-1.4,y+2.1,1.1],[1.4,y+2.1,1.1],[1.4,y+2.5,-1.1],[-1.4,y+2.5,-1.1],'#6a6e70');put('sn',sc(2.8,.2,2.2),0,y+2.45,0,'#e6e6ee',0,.18);put('ir',cyl(.06,.06,1.2,8),.6,y+2.9,-.4,'#2a2a2c');solid(0,0,1.8,2.4,2.2)});MAPR.push([x-1.2,z-.9,2.4,1.8])}}
 /* the boat launch on Annabessacook */
 {const s=SITES.launch;thing(s.x,s.z,()=>{board('BOAT LAUNCH|CARRY IN · CARRY OUT',0,-6,PI/2,3,1.1,'#2f4a3a','#f0e2c0',1.9);put('cn',box(10,.2,4),22,-.5,0,'#8a8680',0,0,-.08)})}
 /* the dairy farm off Maple Street */
@@ -112,7 +113,7 @@ PARKED.push([...onMain(448,-6.2),-PI/2,'#7a2f34'],[...onMain(464,-6.2),-PI/2,'#2
 /* the cemetery on Main Street */
 {const s=SITES.cemetery;thing(s.x,s.z,()=>{for(let i=0;i<46;i++){const x=-15+(i%9)*3.6+rr(-.3,.3),z=-12+Math.floor(i/9)*4.4+rr(-.3,.3);if(rnd()<.15)continue;const w=rr(.5,.9),h=rr(.6,1.2);put('cn',rb(w,h,.16,.3),x,h/2-.05,z,pick(['#8a8884','#9a968e','#7a7a78','#a8a49a']),rr(-.08,.08),rr(-.06,.06));put('sn',sc(w,.08,.18),x,h-.02,z,'#eef')}for(const[a,b,c,d]of[[-18,-15,18,-15],[-18,15,18,15],[-18,-15,-18,15],[18,-15,18,15]]){const L=hyp(c-a,d-b),F=WALL_((a+c)/2,(b+d)/2,Math.atan2(c-a,d-b)+PI/2);bx('ir',F,-L/2,L/2,.9,.95,-.02,.02,'#2a2a2c');for(let u=-L/2;u<L/2;u+=.18)bx('ir',F,u-.012,u+.012,0,1,-.012,.012,'#2a2a2c','flr')}})}
 /* North Monmouth: the Tex Tech mill, brick, four floors, by its pond */
-{const x=-440,z=-875,W=74,D=22,h=15;town(x,z,W,D,0,()=>{const F=WALL_(0,0,0);ring4(0,0,W,D,(G,L,r)=>{const H=[],n=Math.round(L/3.1);for(let f=0;f<4;f++)for(let i=0;i<n;i++){const q=-L/2+(i+.5)*L/n;H.push([q-.7,q+.7,1+f*3.6,2.9+f*3.6])}cellM('br',G,-L/2,L/2,0,h,H,'#8a4a3a',.8);for(const e of H)windowG(G,(e[0]+e[1])/2,e[2],1.4,1.9,{k:'br',kind:1,frame:'#d8d0c0',p:.04,deep:.3});bx('br',G,-L/2-.1,L/2+.1,h,h+.8,-.06,.1,'#7a3a2c','flrt');icicles(G,-L/2,L/2,h,.08,Math.round(L*.8),.8)});put('cn',box(W,.2,D),0,h+.2,0,'#6a6a68');put('sn',sc(W+.2,.6,D+.2),0,h+.6,0,'#e6e6ee');solid(0,0,W,D,h);
+{const[x,z]=WP([-440,-875]),W=74,D=22,h=15;MILL.x=x;MILL.z=z;town(x,z,W,D,0,()=>{const F=WALL_(0,0,0);ring4(0,0,W,D,(G,L,r)=>{const H=[],n=Math.round(L/3.1);for(let f=0;f<4;f++)for(let i=0;i<n;i++){const q=-L/2+(i+.5)*L/n;H.push([q-.7,q+.7,1+f*3.6,2.9+f*3.6])}cellM('br',G,-L/2,L/2,0,h,H,'#8a4a3a',.8);for(const e of H)windowG(G,(e[0]+e[1])/2,e[2],1.4,1.9,{k:'br',kind:1,frame:'#d8d0c0',p:.04,deep:.3});bx('br',G,-L/2-.1,L/2+.1,h,h+.8,-.06,.1,'#7a3a2c','flrt');icicles(G,-L/2,L/2,h,.08,Math.round(L*.8),.8)});put('cn',box(W,.2,D),0,h+.2,0,'#6a6a68');put('sn',sc(W+.2,.6,D+.2),0,h+.6,0,'#e6e6ee');solid(0,0,W,D,h);
   for(let i=0;i<12;i++)put('br',cyl(1.6-i*.05,1.65-i*.05,3.4,14),W/2+5,1.7+i*3.4,-6,i>9?'#5a2a22':'#8a4a3a');round(W/2+5,-6,1.9);const g=sprite('#ff3020',3,.9);g.position.set(W/2+5,42,-6);S.add(g);
   put('ir',cyl(3.4,3.4,4.6,14),-W/2+8,h+6,4,'#7a6a5c');put('ir',new T.ConeGeometry(3.6,2,14),-W/2+8,h+9.3,4,'#5a5048');for(const a of[-1,1])for(const b of[-1,1])put('ir',cyl(.12,.12,5,6),-W/2+8+a*2.6,h+2.5,4+b*2.6,'#3a3a3a');
   sign('TEX TECH',10,1.6,'#e6dcc8','#2a1a14',0,h-2,D/2+.08,0,.7);for(const u of[-20,0,20]){const q=sprite('#e8f0ff',6,.45);q.position.set(u,4,D/2+1.4);S.add(q)}crate(-W/2-2,6);bins(-W/2-2,9)});LOOT.push({x:x-W/2-2,z:z+6,k:'crate'},{x:x-W/2-2,z:z+9,k:'bin'});LIT.push([x,z+D/2+3,10])}
@@ -120,8 +121,8 @@ PARKED.push([...onMain(448,-6.2),-PI/2,'#7a2f34'],[...onMain(464,-6.2),-PI/2,'#2
 {const s=SITES.east;town(s.x+22,s.z-14,10,8,PI,()=>store(PI,{w:10,d:8,h:4,k:'bd',c:'#d9c9a0',name:'E. MONMOUTH STORE',sc:'#3a4a3c',lit:0}))}
 
 /* ---------- houses along the roads, a little apart, each facing its road ---------- */
-{const near_=(x,z,r)=>FOOT.some(([a,b,q])=>hyp(a-x,b-z)<q+r);const sides=[[1,1],[0,1],[2,.5],[3,.6],[4,1],[5,.8],[6,.4],[7,1],[8,.8],[9,1],[10,1],[11,1]];
- for(const[n,dens]of sides){const r=ROADL[n],L=r.P;let s=0,next=12+hash2(n,1)*30;for(let i=1;i<L.length-1;i++){s+=hyp(L[i][0]-L[i-1][0],L[i][1]-L[i-1][1]);if(s<next)continue;const h=hash2(n*977+i,31);next=s+lp(34,110,h)/dens;const[dx,dz]=[L[i+1][0]-L[i-1][0],L[i+1][1]-L[i-1][1]],l=hyp(dx,dz)||1,nx=-dz/l,nz=dx/l,sd=hash2(i,n*7)<.5?-1:1,fl=hash2(i,n+3)<.35?2:1,W=fl>1?lp(8,10,hash2(i,9)):lp(7.4,9.4,hash2(i,11)),D=fl>1?lp(7,8,hash2(i,13)):lp(6.4,7.6,hash2(i,15)),off=4+7+D/2+hash2(i,17)*6,x=L[i][0]+nx*off*sd,z=L[i][1]+nz*off*sd;
+{const near_=(x,z,r)=>FOOT.some(([a,b,q])=>hyp(a-x,b-z)<q+r);const sides=[[1,1],[0,1],[2,.5],[3,.6],[4,1],[5,.8],[6,.4],[7,1],[8,.8],[9,1],[10,1],[11,1],[12,.8]];
+ for(const[n,dens]of sides){const r=ROADL[n],L=r.P;let s=0,next=12+hash2(n,1)*30;for(let i=1;i<L.length-1;i++){s+=hyp(L[i][0]-L[i-1][0],L[i][1]-L[i-1][1]);if(s<next)continue;const h=hash2(n*977+i,31);next=s+lp(18,46,h)/dens;const[dx,dz]=[L[i+1][0]-L[i-1][0],L[i+1][1]-L[i-1][1]],l=hyp(dx,dz)||1,nx=-dz/l,nz=dx/l,sd=hash2(i,n*7)<.5?-1:1,fl=hash2(i,n+3)<.35?2:1,W=fl>1?lp(8,10,hash2(i,9)):lp(7.4,9.4,hash2(i,11)),D=fl>1?lp(7,8,hash2(i,13)):lp(6.4,7.6,hash2(i,15)),off=4+7+D/2+hash2(i,17)*6,x=L[i][0]+nx*off*sd,z=L[i][1]+nz*off*sd;
    if(!inLand(x,z,30)||wetD(x,z)<14||roadE(x,z)<4+D/2||near_(x,z,hyp(W,D)/2+3)||SITEL.some(q=>q!=SITES.center&&q!=SITES.east&&q!=SITES.north&&hyp(q.x-x,q.z-z)<q.r+6))continue;
    const ry=face(-nx*sd,-nz*sd),lit=hash2(i,n+21)<.45,seedC=Math.floor(hash2(i,n+29)*SIDING.length);town(x,z,W,D,ry,()=>house(ry,{w:W,d:D,fl,lit,c:SIDING[seedC]}));const[ex,ez]=doorAt(x,z,ry,0,D/2+1.3);ENT.push([ex,ez]);
    const mx=L[i][0]+nx*5.6*sd,mz=L[i][1]+nz*5.6*sd;thing(mx,mz,()=>mailbox(0,0,ry));if(hash2(i,n+41)<.4){const[px,pz]=doorAt(x,z,ry,W/2+2.6,D/2+1.5);if(!near_(px,pz,1.5)&&roadE(px,pz)>2)PARKED.push([px,pz,ry+PI/2,pick(['#7a2f34','#2c3a4c','#c9c2b4','#3a4a3c','#8a8f92','#5a4a3a','#b9b4a8','#20242c'])])}}}}

@@ -87,7 +87,7 @@ const GSTORE={};{const[x,z]=onMain(498,16),W=14,D=11;const[dx,dz]=doorAt(x,z,E_,
  town(x,z,W,D,E_,()=>{const ry=E_;store(ry,{w:W,d:D,h:6.4,k:'bd',c:'#e6e1d3',name:'MONMOUTH GENERAL STORE',sc:'#2f4a3a',lit:1});const F=WALL_(...turnXZ(ry,0,D/2),ry);bx('wo',F,-W/2,W/2,0,.3,0,2.6,'#8a7a66','flrt');for(const u of[-W/2+.2,-2.4,2.4,W/2-.2])bx('bd',F,u-.1,u+.1,.3,4.3,2.4,2.6,'#efebe2','flrb');quad_('cr',F,[-W/2-.2,4.2,2.9],[W/2+.2,4.2,2.9],[W/2+.2,4.6,0],[-W/2-.2,4.6,0],'#3e4245');quad_('sn',F,[-W/2-.15,4.32,2.86],[W/2+.15,4.32,2.86],[W/2+.15,4.72,0],[-W/2-.15,4.72,0],'#e6e6ee');icicles(F,-W/2,W/2,4.18,2.88,Math.round(W*1.4),.4);scanAt('bench',...turnXZ(ry,-4.5,D/2+1.6),ry);crate(...turnXZ(ry,W/2+1.4,1));bins(...turnXZ(ry,W/2+1.4,-3))});
  BENCH.push([...doorAt(x,z,E_,-4.5,D/2+1.6),E_]);for(const[u,v,k]of[[W/2+1.4,1,'crate'],[W/2+1.4,-3,'bin']]){const[a,b]=doorAt(x,z,E_,u,v);LOOT.push({x:a,z:b,k})}}
 /* street lamps down Main Street, and the parked cars */
-for(let z=350;z<540;z+=30){const s=(z/30)%2<1?-1:1,[x,q]=onMain(z,s*6.4);thing(x,q,()=>lampAt(0,0,s<0?W_:E_))}
+for(let z=350;z<540;z+=30){const s=(z/30)%2<1?-1:1,[x,q]=onMain(z,s*6.4);thing(x,q,()=>poleLight(s<0?W_:E_))}
 PARKED.push([...onMain(448,-6.2),-PI/2,'#7a2f34'],[...onMain(464,-6.2),-PI/2,'#2c3a4c'],[...onMain(490,6.2),PI/2,'#c9c2b4'],[...onMain(506,6.2),PI/2,'#3a4a3c'],[KWIK.px+1.6,KWIK.pz,0,'#8a8f92'],[...onMain(431,-6.2),-PI/2,'#d8d4cc']);
 
 /* ---------- the rest of the town and the country ---------- */
@@ -122,11 +122,40 @@ PARKED.push([...onMain(448,-6.2),-PI/2,'#7a2f34'],[...onMain(464,-6.2),-PI/2,'#2
 
 /* ---------- houses along the roads, a little apart, each facing its road ---------- */
 {const near_=(x,z,r)=>FOOT.some(([a,b,q])=>hyp(a-x,b-z)<q+r);const sides=[[1,1],[0,1],[2,.5],[3,.6],[4,1],[5,.8],[6,.4],[7,1],[8,.8],[9,1],[10,1],[11,1],[12,.8]];
- for(const[n,dens]of sides){const r=ROADL[n],L=r.P;let s=0,next=12+hash2(n,1)*30;for(let i=1;i<L.length-1;i++){s+=hyp(L[i][0]-L[i-1][0],L[i][1]-L[i-1][1]);if(s<next)continue;const h=hash2(n*977+i,31);next=s+lp(18,46,h)/dens;const[dx,dz]=[L[i+1][0]-L[i-1][0],L[i+1][1]-L[i-1][1]],l=hyp(dx,dz)||1,nx=-dz/l,nz=dx/l,sd=hash2(i,n*7)<.5?-1:1,fl=hash2(i,n+3)<.35?2:1,W=fl>1?lp(8,10,hash2(i,9)):lp(7.4,9.4,hash2(i,11)),D=fl>1?lp(7,8,hash2(i,13)):lp(6.4,7.6,hash2(i,15)),off=4+7+D/2+hash2(i,17)*6,x=L[i][0]+nx*off*sd,z=L[i][1]+nz*off*sd;
+ for(const[n,dens]of sides){const r=ROADL[n],L=r.P;let s=0,next=12+hash2(n,1)*30;for(let i=1;i<L.length-1;i++){s+=hyp(L[i][0]-L[i-1][0],L[i][1]-L[i-1][1]);if(s<next)continue;const h=hash2(n*977+i,31);next=s+lp(15,40,h)/dens;const[dx,dz]=[L[i+1][0]-L[i-1][0],L[i+1][1]-L[i-1][1]],l=hyp(dx,dz)||1,nx=-dz/l,nz=dx/l,sd=hash2(i,n*7)<.5?-1:1,fl=hash2(i,n+3)<.35?2:1,W=fl>1?lp(8,10,hash2(i,9)):lp(7.4,9.4,hash2(i,11)),D=fl>1?lp(7,8,hash2(i,13)):lp(6.4,7.6,hash2(i,15)),off=4+7+D/2+hash2(i,17)*6,x=L[i][0]+nx*off*sd,z=L[i][1]+nz*off*sd;
    if(!inLand(x,z,30)||wetD(x,z)<14||roadE(x,z)<4+D/2||near_(x,z,hyp(W,D)/2+3)||SITEL.some(q=>q!=SITES.center&&q!=SITES.east&&q!=SITES.north&&hyp(q.x-x,q.z-z)<q.r+6))continue;
    const ry=face(-nx*sd,-nz*sd),lit=hash2(i,n+21)<.45,seedC=Math.floor(hash2(i,n+29)*SIDING.length);town(x,z,W,D,ry,()=>house(ry,{w:W,d:D,fl,lit,c:SIDING[seedC]}));const[ex,ez]=doorAt(x,z,ry,0,D/2+1.3);ENT.push([ex,ez]);
    const mx=L[i][0]+nx*5.6*sd,mz=L[i][1]+nz*5.6*sd;thing(mx,mz,()=>mailbox(0,0,ry));if(hash2(i,n+41)<.4){const[px,pz]=doorAt(x,z,ry,W/2+2.6,D/2+1.5);if(!near_(px,pz,1.5)&&roadE(px,pz)>2)PARKED.push([px,pz,ry+PI/2,pick(['#7a2f34','#2c3a4c','#c9c2b4','#3a4a3c','#8a8f92','#5a4a3a','#b9b4a8','#20242c'])])}}}}
 
+/* ---------- a small American town in 1993: streetlights on wooden poles, flags, stop signs, hydrants, mailboxes ---------- */
+/* the flag and the stop sign are pictures on thin boards; the rest is boxes and cylinders in the town's materials */
+const FLAGT=cv(256,136,(g,w,h)=>{for(let i=0;i<13;i++){g.fillStyle=i%2?'#efe9df':'#a8242c';g.fillRect(0,i*h/13,w,h/13+1)}g.fillStyle='#253461';g.fillRect(0,0,w*.42,h*7/13);g.fillStyle='#efe9df';for(let r=0;r<9;r++)for(let c=0;c<(r%2?5:6);c++){g.beginPath();g.arc(9+c*17+(r%2?8.5:0),6+r*7.6,2.1,0,7);g.fill()}}),
+ STOPT=cv(256,256,(g,w,h)=>{const o=(r,c)=>{g.fillStyle=c;g.beginPath();for(let i=0;i<8;i++){const a=PI/8+i*PI/4;g.lineTo(w/2+Math.cos(a)*r,h/2+Math.sin(a)*r)}g.fill()};o(126,'#efefea');o(116,'#b3202b');g.fillStyle='#f4f2ee';g.font='bold 74px "Arial Narrow",Arial,sans-serif';g.textAlign='center';g.textBaseline='middle';g.fillText('STOP',w/2,h/2+3)}),
+ FLAGM=new T.MeshLambertMaterial({map:FLAGT,side:T.DoubleSide}),STOPM=new T.MeshLambertMaterial({map:STOPT,transparent:true,alphaTest:.5});
+/* a flag that hangs in the still cold air, a little folded */
+const flagG=(()=>{const g=new T.PlaneGeometry(1.9,1,12,4),p=g.attributes.position;for(let i=0;i<p.count;i++){const x=p.getX(i)+.95;p.setZ(i,Math.sin(x*3.1)*.09*x);p.setY(i,p.getY(i)-x*x*.06)}g.computeVertexNormals();return g})();
+const flagpole=(x,z,h=9)=>thing(x,z,()=>{put('ir',cyl(.05,.08,h,10),0,h/2,0,'#e8e6e0');put('ir',new T.SphereGeometry(.11,10,8),0,h+.08,0,'#c9a24a');put('cn',cyl(.5,.6,.25,12),0,.12,0,'#9a958e');const f=new T.Mesh(flagG,FLAGM);f.position.set(0,h-.7,0);f.rotation.y=.6;f.castShadow=true;S.add(f)});
+/* a wooden utility pole with a cobra-head streetlight over the road and a wreath for Christmas; ry points the light at the road */
+const poleLight=(ry)=>{put('wo',cyl(.12,.16,9.2,9),0,4.6,0,'#5c4a3a');put('wo',box(2.4,.12,.12),0,8.6,0,'#4d3e31',ry);const[ax,az]=[Math.sin(ry),Math.cos(ry)];put('ir',box(.07,.07,2.1),ax*1.05,7.7,az*1.05,'#8d9092',ry);put('ir',taper(.36,.14,.7,.8,.85),ax*2.2,7.62,az*2.2,'#9a9c9e',ry);put('vc',box(.28,.03,.5),ax*2.22,7.55,az*2.22,'#ffe6b8',ry);put('sn',sc(.3,.06,.6),ax*2.2,7.72,az*2.2,'#eef',ry);
+ put('tr',new T.TorusGeometry(.36,.11,6,14),ax*.17,4.3,az*.17,'#2f5a36',ry);put('vc',box(.24,.18,.04),ax*.3,4.68,az*.3,'#b02a2a',ry);const s=sprite('#ffd9a0',6,.85);s.position.set(ax*2.2,7.35,az*2.2);S.add(s)};
+/* a stop sign on its post, facing ry */
+const stopSign=(x,z,ry)=>thing(x,z,()=>{put('ir',box(.06,2.3,.06),0,1.15,0,'#9aa0a3');const m=new T.Mesh(new T.PlaneGeometry(.76,.76),STOPM);m.position.set(Math.sin(ry)*.05,2.1,Math.cos(ry)*.05);m.rotation.y=ry;S.add(m);put('ir',box(.7,.7,.02),-Math.sin(ry)*.01,2.1,-Math.cos(ry)*.01,'#8a8f92',ry)});
+const hydrant=(x,z)=>thing(x,z,()=>{put('me',cyl(.13,.15,.62,10),0,.31,0,'#b3262a');put('me',new T.SphereGeometry(.15,10,6,0,PI*2,0,PI/2),0,.62,0,'#d9b43a');put('me',cyl(.06,.06,.36,8),0,.44,0,'#b3262a',0,0,PI/2);put('me',cyl(.07,.07,.12,8),0,.42,.14,'#b3262a',0,PI/2);put('sn',sc(.28,.06,.28),0,.78,0,'#eef')});
+/* the blue collection box, and coin newspaper boxes */
+const mailBlue=(x,z,ry)=>thing(x,z,()=>{for(const a of[-.22,.22])for(const b of[-.2,.2])put('ir',box(.05,.3,.05),a,.15,b,'#25335a');put('me',rb(.55,.85,.5,.3),0,.72,0,'#2c3d6e',ry);put('me',cyl(.275,.275,.55,12,),0,1.15,0,'#2c3d6e',ry,0,PI/2);put('vc',box(.3,.04,.02),Math.sin(ry)*.26,1.0,Math.cos(ry)*.26,'#e8e4da',ry);put('sn',sc(.5,.08,.55),0,1.45,0,'#eef');solid(0,0,.6,.6,1.4)});
+const newsBox=(x,z,ry,c)=>thing(x,z,()=>{put('ir',box(.06,.5,.06),0,.25,0,'#3a3a3a');put('me',rb(.45,.6,.4,.3),0,.8,0,c,ry);put('wl',box(.32,.24,.02),Math.sin(ry)*.21,.9,Math.cos(ry)*.21,'#d8d4c8',ry);put('sn',sc(.42,.05,.38),0,1.12,0,'#eef')});
+/* where the side roads meet a bigger one, a stop sign 14 m back on the right */
+for(const[n,end]of[[10,0],[3,0],[9,0],[11,0],[1,1],[7,1],[6,0],[12,1],[2,0],[8,0]]){const L=ROADL[n].P,i=end?L.length-5:4,j=end?L.length-1:0,dx=L[j][0]-L[i][0],dz=L[j][1]-L[i][1],l=hyp(dx,dz)||1,ux=dx/l,uz=dz/l;stopSign(L[i][0]-uz*5.4,L[i][1]+ux*5.4,Math.atan2(-ux,-uz))}
+/* Main Street: hydrants, crosswalks, flags, a mailbox and the newspapers outside Leone's */
+for(let z=360;z<530;z+=46){const s=(z/46|0)%2?1:-1,[x,q]=onMain(z,s*6.9);hydrant(x,q)}
+for(const z of[357,488]){const[x,q]=onMain(z,0),[x2,q2]=onMain(z+2,0),a=Math.atan2(x2-x,q2-q);thing(x,q,()=>{for(let k=-3.3;k<=3.3;k+=.95)put('sn',box(.5,.02,2.6),Math.cos(a)*k,.075,-Math.sin(a)*k,'#e9e9e2',a)})}
+{const[x,z]=onMain(372,13);flagpole(x,z)}{const[x,z]=onMain(434,-11);flagpole(x,z,7.5)}{const[x,z]=onMain(392,-11);flagpole(x,z,7.5)}{const s=SITES.academy;flagpole(s.x+12,s.z+14,10)}
+{const[x,z]=onMain(393,8.6);mailBlue(x,z,E_)}{const[a,b]=onMain(451,-8.4),[c,d]=onMain(452.4,-8.4);newsBox(a,b,W_,'#c9a43a');newsBox(c,d,W_,'#2f5a8a')}
+/* the Kwik Shop: a price sign out at the point, ice, a soda machine and a payphone along the front */
+{const k=KWIK,fx=-652,fz=319.6;thing(-640,344,()=>{for(const a of[-1.3,1.3])put('ir',box(.16,5.2,.16),a,2.6,0,'#c8c8c4');sign('KWIK SHOP',3.2,1.1,'#a5202a','#f4efe4',0,5.2,.1,0,.62);sign('REGULAR 1.07⁹|UNLEADED 1.15⁹',3.2,1.3,'#f1ede2','#1f2328',0,3.9,.1,0,.5);sign('REGULAR 1.07⁹|UNLEADED 1.15⁹',3.2,1.3,'#f1ede2','#1f2328',0,3.9,-.1,PI,.5);sign('KWIK SHOP',3.2,1.1,'#a5202a','#f4efe4',0,5.2,-.1,PI,.62);const g=sprite('#fff2dc',6,.5);g.position.set(0,4.6,.6);S.add(g)});
+ thing(fx-5.4,fz+.6,()=>{put('me',rb(1.5,1.15,.75,.3),0,.58,0,'#eef0f2');sign('ICE',1.2,.36,'#2d5fa8','#f4f4f0',0,.82,.39,0,.7);put('sn',sc(1.5,.08,.75),0,1.19,0,'#eef');solid(0,0,1.5,.8,1.2)});
+ thing(fx+4.6,fz+.55,()=>{put('me',rb(.95,1.85,.75,.3),0,.93,0,'#b3262a');put('wl',box(.6,1.2,.02),-.1,1.05,.38,'#f0e8e0');sign('ICE COLD',.8,.26,'#b3262a','#f4f0e8',0,1.72,.385,0,.7);solid(0,0,1,.8,1.9)});
+ thing(fx+6.8,fz+.5,()=>{put('ir',box(.1,1.2,.1),0,.6,0,'#6a6e70');put('me',rb(.36,.62,.24,.3),0,1.45,0,'#9aa0a6');put('ir',box(.1,.32,.08),.12,1.5,.13,'#1e2022');put('ir',box(.46,.08,.34),0,1.82,0,'#5a6066')})}
 /* ---------- rooms, built far to the east and reached through doors ---------- */
 const shopfront=(x,z,ry,w,name,col_,lit)=>{const F=WALL_(x,z,ry),wood=pick(['#5c4a3a','#4a4f4a','#6a5a48']);bx('cn',F,-w/2,w/2,0,.55,0,.16,'#7d766f','flrt',.75);bx('bd',F,-w/2,w/2,2.75,3.25,0,.2,col_,'flrb');
  for(const u of[-w/2+.06,-.78,.78,w/2-.06])bx('bd',F,u-.09,u+.09,.1,2.8,0,.2,wood);

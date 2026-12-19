@@ -48,6 +48,7 @@ func _ready() -> void:
 	_snowfall()
 	_player()
 	_townies()
+	await _clear_start()
 	get_window().size_changed.connect(_fit_screen)
 	_fit_screen()
 	var a := OS.get_cmdline_user_args()
@@ -783,6 +784,41 @@ var vitals: Label
 var mark: Label3D
 var arm: SpringArm3D
 var start: Vector3
+
+# find open floor inside the diner near the counter, so you never start inside a table or booth
+func _clear_start() -> void:
+	await get_tree().physics_frame
+	await get_tree().physics_frame
+	var sp := get_world_3d().direct_space_state
+	var cap := CapsuleShape3D.new()
+	cap.radius = .5
+	cap.height = 1.6
+	var best := start
+	var found := false
+	for ring in 16:
+		var steps: int = max(1, ring * 6)
+		for k in steps:
+			var a: float = TAU * k / steps
+			var x: float = start.x + cos(a) * ring * .4
+			var z: float = start.z + sin(a) * ring * .4
+			var top := Vector3(x, start.y + 1.2, z)
+			var down := sp.intersect_ray(PhysicsRayQueryParameters3D.create(top, top + Vector3(0, -3, 0)))
+			var up := sp.intersect_ray(PhysicsRayQueryParameters3D.create(top, top + Vector3(0, 4, 0)))
+			if down.is_empty() or up.is_empty() or absf(down.position.y - (start.y - .6)) > .5:
+				continue
+			var q := PhysicsShapeQueryParameters3D.new()
+			q.shape = cap
+			q.transform = Transform3D(Basis(), down.position + Vector3(0, .95, 0))
+			q.exclude = [player.get_rid()]
+			if sp.intersect_shape(q, 1).is_empty():
+				best = down.position + Vector3(0, .05, 0)
+				found = true
+				break
+		if found:
+			break
+	print("START clear spot ", found, " ", best - start)
+	start = best
+	player.position = start
 
 func _townies() -> void:
 	var mk: Dictionary = M.marks

@@ -464,7 +464,7 @@ func _cars() -> void:
 		var k: Array = CAR[(i * 5 + 1) % 4]
 		i += 1
 		var n: Node3D = load("res://assets/cars/%s.glb" % k[0]).instantiate()
-		var holder := Node3D.new()
+		var holder := CharacterBody3D.new()
 		holder.add_child(n)
 		add_child(holder)
 		var bb := AABB(); var first := true
@@ -499,14 +499,89 @@ func _cars() -> void:
 						p.roughness = .35
 						paints[col] = p
 					m.set_surface_override_material(si, paints[col])
-		var body := StaticBody3D.new()
 		var cs := CollisionShape3D.new()
 		var bs := BoxShape3D.new()
-		bs.size = Vector3(k[1], 1.4, 1.8)
+		bs.size = Vector3(k[1] - .3, 1.2, 1.8)
 		cs.shape = bs
-		cs.position.y = .7
-		body.add_child(cs)
-		holder.add_child(body)
+		cs.position.y = .8
+		holder.add_child(cs)
+		# headlights, off until someone drives it
+		var lamps := Node3D.new()
+		for side in [-.6, .6]:
+			var hl := SpotLight3D.new()
+			hl.position = Vector3(k[1] / 2 - .1, .7, side)
+			hl.rotation = Vector3(-.08, -PI / 2, 0)
+			hl.spot_range = 38
+			hl.spot_angle = 24
+			hl.light_energy = 5
+			hl.light_color = Color(1, .93, .75)
+			lamps.add_child(hl)
+		lamps.visible = false
+		holder.add_child(lamps)
+		cars.append({"body": holder, "speed": 0.0, "lamps": lamps, "len": k[1]})
+
+var cars: Array = []
+var drv: Dictionary = {}   # the car you are driving, or empty
+
+func _near_car() -> Dictionary:
+	for c in cars:
+		if c.body.position.distance_to(player.position) < c.len / 2 + 1.3:
+			return c
+	return {}
+
+func _get_in(c: Dictionary) -> void:
+	drv = c
+	c.lamps.visible = true
+	player.visible = false
+	player.get_child(0).disabled = true
+	arm.spring_length = 6.5
+	arm.add_excluded_object(c.body.get_rid())
+	speech.text = "W S  gas, brake     A D  steer     Space  handbrake     E  get out"
+
+func _get_out() -> void:
+	var b: CharacterBody3D = drv.body
+	var side := b.global_transform.basis.z * 1.9
+	player.position = b.position + side + Vector3(0, .4, 0)
+	player.visible = true
+	player.get_child(0).disabled = false
+	drv.speed = 0.0
+	drv.lamps.visible = false
+	arm.spring_length = 3.3
+	drv = {}
+	speech.text = ""
+
+func _drive(dt: float) -> void:
+	var b: CharacterBody3D = drv.body
+	var gas := (1.0 if Input.is_physical_key_pressed(KEY_W) else 0.0) - (1.0 if Input.is_physical_key_pressed(KEY_S) else 0.0)
+	var steer := (1.0 if Input.is_physical_key_pressed(KEY_A) else 0.0) - (1.0 if Input.is_physical_key_pressed(KEY_D) else 0.0)
+	var sp: float = drv.speed
+	if gas != 0 and signf(gas) != signf(sp) and absf(sp) > .5:
+		sp = move_toward(sp, 0, 14 * dt)       # braking
+	else:
+		sp += gas * (5.5 if gas > 0 else 3.5) * dt
+	sp = move_toward(sp, 0, (9.0 if Input.is_physical_key_pressed(KEY_SPACE) else .6 + absf(sp) * .05) * dt)
+	sp = clamp(sp, -6.0, 21.0)
+	b.rotation.y += steer * clamp(sp / 5.0, -1.0, 1.0) * 1.25 * dt
+	var fwd := b.global_transform.basis.x
+	b.velocity = fwd * sp + Vector3(0, b.velocity.y - 14 * dt, 0)
+	b.move_and_slide()
+	var real := Vector3(b.get_real_velocity().x, 0, b.get_real_velocity().z).dot(fwd)
+	if absf(real) < absf(sp) - 1.5:
+		sp = real                              # ran into something
+	drv.speed = sp
+	for f in foes:
+		if f.hp > 0 and absf(sp) > 4 and f.body.position.distance_to(b.position) < drv.len / 2 + .5:
+			_hurt(f, 99)
+			sp *= .6
+			speech.text = "It goes under without a sound."
+	player.position = b.position
+	pivot.position = b.position + Vector3(0, 1.7, 0)
+	if absf(sp) > 2:
+		yaw = lerp_angle(yaw, atan2(fwd.x, fwd.z) + PI, dt * 2.2)
+	pivot.rotation = Vector3(pitch, yaw, 0)
+	flakes.global_position = b.global_position + Vector3(0, 11, 0)
+	vitals.text = "Health %d      %d mph" % [int(hp), int(absf(sp) * 2.24)]
+	prompt.text = ""
 
 # ---------- trees and street lights ----------
 var taken := {}  # 4 m cells where nothing may be planted
@@ -781,29 +856,73 @@ var talking := -1
 var prompt: Label
 var speech: Label
 
+const SAY := ["The mill's been quiet since Thursday. Quiet like it's listening.", "I knew your face once. I'm almost sure.", "I walk so that I know which way I'm facing.", "Don't stop under the lamps that flicker. Those aren't flickering, they're blinking.", "You have a kind face. Keep it.", "I had a dream it was the fair, and nobody could find their way off the midway.", "I'd offer you a cigarette, but I'm down to the one I don't smoke.", "They lit the tree at Cumston Hall early this year. So there'd be something to walk towards.", "From the top of the hill on 202 you can see over the fog. There's nothing over it.", "Ice went out on Cochnewagon in April. It's back. It came back too fast.", "You can't get there from here. Not anymore.", "Ayuh. Cold."]
+var walkers: Array = []
+
+func _npc(nm: String, x: float, z: float, ry: float, coat: Color, lines: Array) -> Array:
+	var body := StaticBody3D.new()
+	var cs := CollisionShape3D.new()
+	var cap := CapsuleShape3D.new()
+	cap.radius = .3
+	cap.height = 1.7
+	cs.shape = cap
+	cs.position.y = .85
+	body.add_child(cs)
+	body.add_child(_person(coat))
+	body.position = Vector3(x, hgt(x, z), z)
+	body.rotation.y = ry
+	add_child(body)
+	var f := [body, nm, lines, 0]
+	folk.append(f)
+	return f
+
 func _people() -> void:
 	var mk: Dictionary = M.marks
-	var L := [
-		["Chief Annese", Vector2(float(mk.police[0]) + 10.5, float(mk.police[1]) + 2), PI / 2, Color(.45, .55, .8), ["Sit down a minute. You came in on foot? From which way?", "No wallet, no licence, no name. I've had the job nineteen years and that's a first for December.", "Stay in town where I can find you. And stay off the ice after dark.", "If you remember anything, anything at all, you come and tell me before you tell anybody else."]],
-		["Town clerk", Vector2(float(mk.townoff[0]) - 9, float(mk.townoff[1])), -PI / 2, Color(.7, .6, .6), ["Office is closed till Monday. I only came by for the heat bill.", "Every deed in this town is in that building. Births, too. You could look yourself up, if you had a name to give me.", "Somebody paid the taxes on the old Academy Road place in cash. Left it in the night box. No note."]],
-		["Girl from the bakery", Vector2(float(mk.bakery[0]) - 8, float(mk.bakery[1]) + 1), -PI / 2, Color(.6, .8, 1), ["We're out of everything but molasses doughnuts. They're the best ones anyway.", "The Theater's dark till summer. You can hear the piano some nights, though.", "You were in Leone's all afternoon. People noticed."]],
-	]
-	for q in L:
-		var body := StaticBody3D.new()
-		var cs := CollisionShape3D.new()
-		var cap := CapsuleShape3D.new()
-		cap.radius = .3
-		cap.height = 1.7
-		cs.shape = cap
-		cs.position.y = .85
-		body.add_child(cs)
-		var n := _person(q[3])
-		body.add_child(n)
-		var at: Vector2 = q[1]
-		body.position = Vector3(at.x, hgt(at.x, at.y), at.y)
-		body.rotation.y = q[2]
-		add_child(body)
-		folk.append([body, q[0], q[4], 0])
+	_npc("Chief Annese", float(mk.police[0]) + 10.5, float(mk.police[1]) + 2, PI / 2, Color(.45, .55, .8), ["Sit down a minute. You came in on foot? From which way?", "No wallet, no licence, no name. I've had the job nineteen years and that's a first for December.", "Stay in town where I can find you. And stay off the ice after dark.", "If you remember anything, anything at all, you come and tell me before you tell anybody else."])
+	_npc("Town clerk", float(mk.townoff[0]) - 9, float(mk.townoff[1]), -PI / 2, Color(.7, .6, .6), ["Office is closed till Monday. I only came by for the heat bill.", "Every deed in this town is in that building. Births, too. You could look yourself up, if you had a name to give me.", "Somebody paid the taxes on the old Academy Road place in cash. Left it in the night box. No note."])
+	_npc("Girl from the bakery", float(mk.bakery[0]) - 8, float(mk.bakery[1]) + 1, -PI / 2, Color(.6, .8, 1), ["We're out of everything but molasses doughnuts. They're the best ones anyway.", "The Theater's dark till summer. You can hear the piano some nights, though.", "You were in Leone's all afternoon. People noticed."])
+	# people out walking along the edge of Main Street and Academy Road
+	var coats := [Color(.8, .5, .4), Color(.5, .7, .5), Color(.8, .8, .6), Color(.6, .5, .8), Color(.9, .6, .7), Color(.5, .6, .6), Color(.75, .65, .5)]
+	var k := 0
+	for spec in [[1, 5.4, .50], [1, -5.4, .58], [1, 5.4, .66], [1, -5.4, .42], [10, 4.6, .2], [10, -4.6, .5], [3, 5.2, .08]]:
+		var P: Array = []
+		for r in M.roads:
+			if int(r.i) == spec[0]:
+				P = r.P
+		var pts := PackedVector2Array()
+		var c := int(P.size() * spec[2])
+		for i in range(max(1, c - 22), min(P.size() - 1, c + 22)):
+			var d := (Vector2(P[i + 1][0], P[i + 1][1]) - Vector2(P[i - 1][0], P[i - 1][1])).normalized()
+			pts.append(Vector2(P[i][0], P[i][1]) + Vector2(-d.y, d.x) * spec[1])
+		var lines := [SAY[(k * 5) % SAY.size()], SAY[(k * 5 + 3) % SAY.size()], SAY[(k * 5 + 7) % SAY.size()]]
+		var f := _npc(["Man from the mill", "Neighbor", "Plow driver", "Stranger", "Man walking", "Churchgoer", "Night-shift man"][k], pts[0].x, pts[0].y, 0, coats[k], lines)
+		walkers.append({"f": f, "pts": pts, "at": float(k % 3) * 6.0, "dir": 1.0})
+		k += 1
+
+func _walkers(dt: float) -> void:
+	for wk in walkers:
+		var body: Node3D = wk.f[0]
+		var ap: AnimationPlayer = body.get_child(1).get_meta("ap")
+		if body.position.distance_to(player.position) > 90:
+			continue
+		if body.position.distance_to(player.position) < 2.4 and drv.is_empty():
+			if ap.current_animation == "m/walk":
+				ap.speed_scale = 1.0
+				ap.play("m/idle", .3)
+			continue
+		var pts: PackedVector2Array = wk.pts
+		wk.at += wk.dir * 1.25 * dt / 3.6    # points are about 3.6 m apart
+		if wk.at >= pts.size() - 1.01 or wk.at <= 0:
+			wk.dir = -wk.dir
+			wk.at = clamp(wk.at, 0.0, pts.size() - 1.01)
+		var i := int(wk.at)
+		var p := pts[i].lerp(pts[i + 1], wk.at - i)
+		var d: Vector2 = (pts[i + 1] - pts[i]) * wk.dir
+		body.position = Vector3(p.x, hgt(p.x, p.y), p.y)
+		body.rotation.y = atan2(d.x, d.y)
+		if ap.current_animation != "m/walk":
+			ap.play("m/walk", .3)
+			ap.speed_scale = 1.25 / pace.walk
 
 const U := .67   # the screen is 854 wide now, not 1280
 
@@ -825,9 +944,9 @@ func _hud() -> void:
 	prompt = _label(layer, Control.PRESET_CENTER_BOTTOM, -300, -215, 300, -185, 20)
 	prompt.add_theme_color_override("font_color", Color(1, .9, .7))
 	speech = _label(layer, Control.PRESET_CENTER_BOTTOM, -440, -180, 440, -90, 24)
-	menu = _label(layer, Control.PRESET_CENTER_BOTTOM, -500, -70, 500, -30, 22)
+	menu = _label(layer, Control.PRESET_CENTER_BOTTOM, -620, -92, 620, -30, 19)
 	menu.add_theme_color_override("font_color", Color(1, .85, .5))
-	vitals = _label(layer, Control.PRESET_BOTTOM_LEFT, 24, -50, 330, -20, 20)
+	vitals = _label(layer, Control.PRESET_BOTTOM_LEFT, 24, -28, 900, -4, 17)
 	vitals.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
 	bar = HBoxContainer.new()
 	bar.set_anchors_preset(Control.PRESET_CENTER_TOP)
@@ -836,7 +955,7 @@ func _hud() -> void:
 	bar.add_theme_constant_override("separation", 10)
 	layer.add_child(bar)
 	_chart(layer)
-	speech.text = "Leone's. A hot dog going cold in front of you. You don't know how you got here.\nWASD walk   Shift run   E talk   M map"
+	speech.text = "Leone's. A hot dog going cold in front of you. You don't know how you got here.\nWASD walk   Shift run   E talk   M map   F flashlight"
 
 # ---------- map screen (M) ----------
 const RNAME := ["ROUTE 202", "MAIN ST", "BLAISDELL RD", "BERRY RD", "MAPLE ST", "SANBORN RD", "ANNABESSACOOK RD", "N MAIN ST", "WILSON POND RD", "BEACH RD", "ACADEMY RD", "PLEASANT ST", "WAUGAN RD", "BLUE RD", "THOMPSON DR", "WELCH AVE", "GRAY MILL RD", "BACK ST", "NORRIS HILL RD"]
@@ -979,7 +1098,18 @@ func _draw_chart() -> void:
 # ---------- Townies and fights ----------
 var foes: Array = []      # {body, ap, hp, name}
 var hp := 100.0
-var ammo := 8
+var bag := {"rounds": 8, "shells": 0, "bottles": 2}
+var en := 30.0            # energy for heavy hits, up to 60
+var quick := true         # one quick action (shove, bottle) a turn
+var guns: Array = ["pistol"]
+var gun := 0
+var pickups: Array = []
+var torch: SpotLight3D
+const GUNS := {
+	"pistol": {"n": ".38 revolver", "dmg": 22.0, "acc": .9, "range": 18.0, "near": 4.0, "fall": .035, "hf": .3, "spread": 0.0, "ammo": "rounds"},
+	"rifle": {"n": ".30-30 lever-action", "dmg": 34.0, "acc": .88, "range": 30.0, "near": 8.0, "fall": .02, "hf": .25, "spread": 0.0, "ammo": "rounds"},
+	"saw": {"n": "sawed-off duck gun", "dmg": 40.0, "acc": .95, "range": 9.0, "near": 3.0, "fall": .07, "hf": 5.0, "spread": 1.7, "ammo": "shells"},
+}
 var fight: Array = []     # the Townies in this fight
 var order: Array = []     # -1 is you, otherwise a place in fight
 var turn := 0
@@ -1029,12 +1159,37 @@ func _clear_start() -> void:
 	start = best
 	player.position = start
 
+func _near_pickup() -> Dictionary:
+	for pk in pickups:
+		if pk.node.position.distance_to(player.position) < 2.0:
+			return pk
+	return {}
+
+func _pickup(x: float, z: float, nm: String, say: String, take: Callable) -> void:
+	var m := MeshInstance3D.new()
+	var bx := BoxMesh.new()
+	bx.size = Vector3(.9, .12, .22)
+	m.mesh = bx
+	var mt := StandardMaterial3D.new()
+	mt.albedo_color = Color(.25, .2, .15)
+	mt.emission_enabled = true
+	mt.emission = Color(.9, .7, .3)
+	mt.emission_energy_multiplier = .6
+	m.material_override = mt
+	m.position = Vector3(x, hgt(x, z) + .5, z)
+	m.rotation = Vector3(.2, 1, .3)
+	add_child(m)
+	pickups.append({"node": m, "name": nm, "say": say, "take": take})
+
 func _townies() -> void:
 	var mk: Dictionary = M.marks
 	var lx := float(mk.leones[0]) + 15; var lz := float(mk.leones[1])
-	var spots := [[lx, lz + 80, 2], [lx + 1, lz - 130, 1], [float(mk.dump.x), float(mk.dump.z), 3], [float(mk.home.x) + 16, float(mk.home.z), 2], [float(mk.kwik.x) + 8, float(mk.kwik.z) + 10, 2]]
+	var spots := [[lx, lz + 80, 2], [lx + 1, lz - 130, 1], [float(mk.dump.x), float(mk.dump.z), 3], [float(mk.home.x) + 16, float(mk.home.z), 2], [float(mk.kwik.x) + 8, float(mk.kwik.z) + 10, 2], [float(M.sites.beach.x) + 20, float(M.sites.beach.z), 2], [float(M.sites.cemetery.x), float(M.sites.cemetery.z), 3], [float(M.sites.fair.x) + 10, float(M.sites.fair.z), 2], [float(M.sites.north.x), float(M.sites.north.z) + 30, 3]]
+	var cnt := 0
 	for sp in spots:
 		for i in int(sp[2]):
+			var big := cnt % 3 == 2
+			cnt += 1
 			var body := StaticBody3D.new()
 			var cs := CollisionShape3D.new()
 			var cap := CapsuleShape3D.new()
@@ -1043,13 +1198,15 @@ func _townies() -> void:
 			cs.shape = cap
 			cs.position.y = .85
 			body.add_child(cs)
-			var n := _person(Color(.42, .55, .68))
+			var n := _person(Color(.3, .38, .5) if big else Color(.42, .55, .68))
+			if big:
+				n.scale *= 1.13
 			body.add_child(n)
 			var x: float = sp[0] + i * 1.8; var z: float = sp[1] + (i % 2) * 1.5
 			body.position = Vector3(x, hgt(x, z), z)
 			body.rotation.y = randf() * TAU
 			add_child(body)
-			foes.append({"body": body, "ap": n.get_meta("ap"), "hp": 40, "name": "Townie"})
+			foes.append({"body": body, "ap": n.get_meta("ap"), "hp": 58 if big else 40, "mx": 58 if big else 40, "dmg": 9 if big else 7, "big": big, "wind": false, "off": false, "name": "Big Townie" if big else "Townie"})
 	mark = Label3D.new()
 	mark.text = "▼"
 	mark.font_size = 96
@@ -1059,29 +1216,51 @@ func _townies() -> void:
 	mark.no_depth_test = true
 	mark.visible = false
 	add_child(mark)
+	# things to find
+	_pickup(float(mk.home.door[0]) - 1.2, float(mk.home.door[1]) + 1.5, ".30-30 lever-action", "A lever-action .30-30. Every camp on the pond has one. Ten cartridges in a coffee can beside it.", func():
+		guns.append("rifle")
+		bag.rounds += 10)
+	_pickup(float(mk.dump.x) + 6, float(mk.dump.z) - 5, "sawed-off duck gun", "Somebody's grandfather's duck gun, shortened in a vice. Six shells.", func():
+		guns.append("saw")
+		bag.shells += 6)
+	_pickup(float(mk.kwik.x) + 5, float(mk.kwik.z) + 4, "empty bottles", "Three empties from the returnables bin. Good for throwing.", func(): bag.bottles += 3)
+	_pickup(float(mk.police[0]) + 8, float(mk.police[1]) - 3, "box of cartridges", "Twelve rounds, left on the station step.", func(): bag.rounds += 12)
+	torch = SpotLight3D.new()
+	torch.position = Vector3(0, 1.35, .3)
+	torch.rotation = Vector3(-.12, PI, 0)
+	torch.spot_range = 24
+	torch.spot_angle = 26
+	torch.light_energy = 3.5
+	torch.light_color = Color(1, .95, .8)
+	torch.visible = false
+	me.add_child(torch)
 
 func _wait(t: float) -> void:
 	await get_tree().create_timer(t).timeout
+
+func _status() -> String:
+	var g: Dictionary = GUNS[guns[gun]]
+	return "Health %d      %s  %d      Bottles %d" % [int(max(hp, 0)), g.n, bag[g.ammo], bag.bottles]
 
 # true while a fight is on; walking is frozen and the camera goes to the side
 func _fights(dt: float) -> bool:
 	calm = max(0.0, calm - dt)
 	if fight.is_empty():
 		hp = min(100.0, hp + dt * 1.5)
-		vitals.text = "Health %d      Rounds %d" % [int(hp), ammo]
-		if calm > 0:
+		vitals.text = _status()
+		if calm > 0 or not drv.is_empty():
 			return false
 		for f in foes:
 			if f.hp > 0 and f.body.position.distance_to(player.position) < 7.0:
 				_begin(f.body.position)
 				return true
 		return false
-	vitals.text = "Health %d      Rounds %d" % [int(max(hp, 0)), ammo]
+	vitals.text = _status() + "      Energy %d" % int(en)
 	var d: Vector3 = fight[aim].body.position - player.position
 	me.rotation.y = atan2(d.x, d.z)
 	pivot.position = player.position + d * .5 + Vector3(0, 1.3, 0)
 	pivot.rotation = Vector3(-.28, atan2(d.x, d.z) + PI / 2 - .45, 0)
-	mark.position = fight[aim].body.position + Vector3(0, 2.25, 0)
+	mark.position = fight[aim].body.position + Vector3(0, 2.3, 0)
 	return true
 
 func _begin(at: Vector3) -> void:
@@ -1091,15 +1270,31 @@ func _begin(at: Vector3) -> void:
 		order.append(i)
 		var to: Vector3 = player.position - fight[i].body.position
 		fight[i].body.rotation.y = atan2(to.x, to.z)
-	turn = 0; aim = 0; guard = false; busy = false
+		fight[i].wind = false
+		fight[i].off = false
+	turn = 0; aim = 0; guard = false; busy = false; quick = true
 	player.velocity = Vector3.ZERO
 	me.get_meta("ap").play("m/idle", .2)
 	me.get_meta("ap").speed_scale = 1.0
 	arm.spring_length = 7.5
 	mark.visible = true
 	prompt.text = ""
+	chart.visible = false
 	speech.text = "They turn toward you all at once." if fight.size() > 1 else "It turns toward you."
 	_show()
+
+func _odds(kind: String) -> int:
+	var t: Dictionary = fight[aim]
+	var p := .85
+	if kind == "heavy":
+		p = .7
+	elif kind == "shoot":
+		var g: Dictionary = GUNS[guns[gun]]
+		var dist: float = t.body.position.distance_to(player.position)
+		p = g.acc - max(0.0, dist - g.near) * g.fall
+		if dist > g.range:
+			p = 0.0
+	return int(clamp(p, 0.0, .97) * 100)
 
 func _show() -> void:
 	for c in bar.get_children():
@@ -1115,11 +1310,15 @@ func _show() -> void:
 		sb.set_corner_radius_all(3)
 		box.add_theme_stylebox_override("panel", sb)
 		var t := Label.new()
-		t.text = "You  %d" % int(max(hp, 0)) if who < 0 else "%s %d  %d" % [fight[who].name, who + 1, fight[who].hp]
+		t.text = "You  %d" % int(max(hp, 0)) if who < 0 else "%s %d  %d%s" % [fight[who].name, who + 1, fight[who].hp, "  winding up" if fight[who].wind else ("  down" if fight[who].off else "")]
 		t.add_theme_font_size_override("font_size", 13)
 		box.add_child(t)
 		bar.add_child(box)
-	menu.text = "1 Punch     2 Shoot (%d)     3 Brace     4 Run          ← → pick target" % ammo if order[turn] == -1 and not busy else ""
+	if order[turn] == -1 and not busy:
+		var g: Dictionary = GUNS[guns[gun]]
+		menu.text = "1 Hit %d%%   2 Heavy %d%% (20 energy)   3 Shove%s   4 Bottle (%d)%s\n5 Shoot %s %d%% (%d)   6 Brace   7 Run   Q next gun   ← → target" % [_odds("hit"), _odds("heavy"), "" if quick else " ✗", bag.bottles, "" if quick else " ✗", g.n, _odds("shoot"), bag[g.ammo]]
+	else:
+		menu.text = ""
 
 func _lunge(b: Node3D, to: Vector3) -> void:
 	var home := b.position
@@ -1152,22 +1351,96 @@ func _hurt(t: Dictionary, n: int) -> void:
 		t.body.get_child(0).set_deferred("disabled", true)
 		create_tween().tween_property(t.body, "rotation:x", -PI / 2, .5)
 
+# one swing of yours: returns the damage done, 0 for a miss
+func _swing(t: Dictionary, mult: float, chance: float) -> int:
+	if randf() >= chance:
+		_pop(t.body.position, "miss", Color(.8, .8, .8))
+		return 0
+	var crit := randf() < .1
+	var n := int(round(13.6 * mult * randf_range(.9, 1.1) * (1.6 if crit else 1.0)))
+	_hurt(t, n)
+	if crit:
+		speech.text = "It lands clean."
+	return n
+
 func _act(kind: String) -> void:
+	var t: Dictionary = fight[aim]
+	var g: Dictionary = GUNS[guns[gun]]
+	var dist: float = t.body.position.distance_to(player.position)
+	# quick actions: one a turn, and the turn goes on
+	if kind == "shove" or kind == "bottle":
+		if not quick:
+			speech.text = "You've used your quick action."
+			return
+		if kind == "bottle" and bag.bottles < 1:
+			speech.text = "No bottles."
+			return
+		busy = true
+		quick = false
+		_show()
+		if kind == "shove":
+			await _lunge(player, t.body.position)
+			if randf() < .85:
+				var away: Vector3 = (t.body.position - player.position).normalized()
+				create_tween().tween_property(t.body, "position", t.body.position + away * 3.0, .25)
+				t.off = true
+				t.wind = false
+				_hurt(t, randi_range(6, 10))
+				speech.text = "It goes over backwards."
+			else:
+				speech.text = "It doesn't give."
+		else:
+			bag.bottles -= 1
+			if randf() < .85:
+				t.wind = false
+				_hurt(t, randi_range(10, 14))
+				speech.text = "The bottle breaks across its face."
+			else:
+				speech.text = "The bottle goes wide and breaks in the road."
+		await _wait(.5)
+		busy = false
+		if fight.all(func(f): return f.hp <= 0):
+			_won()
+			return
+		while fight[aim].hp <= 0:
+			aim = (aim + 1) % fight.size()
+		_show()
+		return
+	if kind == "heavy" and en < 20:
+		speech.text = "Not enough energy."
+		return
+	if kind == "shoot" and bag[g.ammo] < 1:
+		speech.text = "Click. No %s." % g.ammo
+		return
+	if kind == "shoot" and dist > g.range:
+		speech.text = "Too far for the %s." % g.n
+		return
 	busy = true
 	guard = false
 	_show()
-	var t: Dictionary = fight[aim]
-	if kind == "punch":
+	if kind == "hit":
 		speech.text = "You swing."
 		await _lunge(player, t.body.position)
-		_hurt(t, randi_range(9, 14))
+		_swing(t, 1.0, .85)
+		en = min(60.0, en + 10)
+	elif kind == "heavy":
+		en -= 20
+		speech.text = "You put your whole weight into it."
+		await _lunge(player, t.body.position)
+		_swing(t, 1.8, .7)
 	elif kind == "shoot":
-		if ammo <= 0:
-			speech.text = "Click. Empty."
+		bag[g.ammo] -= 1
+		speech.text = "The shot rolls out over the snow."
+		if randf() * 100 < _odds("shoot"):
+			var n := int(round(max(4.0, g.dmg - max(0.0, dist - g.near) * g.hf) * randf_range(.9, 1.1)))
+			_hurt(t, n)
+			t.wind = false
+			if g.spread > 0:
+				for f in fight:
+					if f != t and f.hp > 0 and f.body.position.distance_to(t.body.position) < g.spread:
+						_hurt(f, n / 2)
 		else:
-			ammo -= 1
-			speech.text = "The shot rolls out over the snow."
-			_hurt(t, randi_range(20, 28))
+			_pop(t.body.position, "miss", Color(.8, .8, .8))
 	elif kind == "brace":
 		guard = true
 		speech.text = "You brace."
@@ -1181,10 +1454,13 @@ func _act(kind: String) -> void:
 	await _wait(.7)
 	_next()
 
+func _won() -> void:
+	speech.text = "It lies still. No blood on the snow."
+	_end()
+
 func _next() -> void:
 	if fight.all(func(f): return f.hp <= 0):
-		speech.text = "It lies still. No blood on the snow."
-		_end()
+		_won()
 		return
 	turn = (turn + 1) % order.size()
 	var who: int = order[turn]
@@ -1193,6 +1469,8 @@ func _next() -> void:
 		return
 	if who < 0:
 		busy = false
+		quick = true
+		en = min(60.0, en + 5)
 		while fight[aim].hp <= 0:
 			aim = (aim + 1) % fight.size()
 		_show()
@@ -1200,21 +1478,41 @@ func _next() -> void:
 	_show()
 	await _wait(.5)
 	var f: Dictionary = fight[who]
-	await _lunge(f.body, player.position)
-	var n := randi_range(6, 11)
-	if guard:
-		n = n / 2
-	hp -= n
-	_pop(player.position, str(n), Color(1, .35, .3))
-	speech.text = "Cold hands. It takes the breath out of you."
-	if hp <= 0:
+	var alone: bool = fight.filter(func(q): return q.hp > 0).size() == 1
+	if f.off:
+		f.off = false
+		speech.text = "It picks itself up out of the snow."
+	elif alone and not f.big and f.hp < f.mx / 3:
+		speech.text = "It turns and runs, and the fog takes it."
+		f.hp = 0
+		f.body.visible = false
+		f.body.get_child(0).set_deferred("disabled", true)
 		await _wait(.8)
-		speech.text = "You come to in Leone's with your face on the counter."
-		hp = 50
-		calm = 6.0
-		player.position = start
 		_end()
 		return
+	elif f.big and not f.wind:
+		f.wind = true
+		speech.text = "The big one draws its arm back."
+	else:
+		var mult := 1.9 if f.wind else 1.0
+		f.wind = false
+		await _lunge(f.body, player.position)
+		if randf() < .74:
+			var n := int(round(f.dmg * mult * randf_range(.9, 1.1) * (.5 if guard else 1.0)))
+			hp -= n
+			_pop(player.position, str(n), Color(1, .35, .3))
+			speech.text = "Cold hands. It takes the breath out of you."
+		else:
+			_pop(player.position, "miss", Color(.8, .8, .8))
+			speech.text = "It grabs at you and gets your sleeve."
+		if hp <= 0:
+			await _wait(.8)
+			speech.text = "You come to in Leone's with your face on the counter."
+			hp = 50
+			calm = 6.0
+			player.position = start
+			_end()
+			return
 	await _wait(.5)
 	_next()
 
@@ -1256,6 +1554,22 @@ func _fighttest(dir: String) -> void:
 	await _wait(3.5)
 	await RenderingServer.frame_post_draw
 	get_viewport().get_texture().get_image().save_jpg(dir + "/fight2.jpg", .88)
+	calm = 99.0
+	_end()
+	torch.visible = true
+	var c: Dictionary = cars[0]
+	player.position = c.body.position + Vector3(0, .5, 2.2)
+	await _wait(.6)
+	await RenderingServer.frame_post_draw
+	get_viewport().get_texture().get_image().save_jpg(dir + "/torch.jpg", .88)
+	var p0: Vector3 = c.body.position
+	_get_in(c)
+	Input.action_press("ui_up")
+	c.speed = 9.0
+	await _wait(1.6)
+	await RenderingServer.frame_post_draw
+	get_viewport().get_texture().get_image().save_jpg(dir + "/drive.jpg", .88)
+	print("DRIVE moved ", c.body.position - p0, " speed ", c.speed, " walkers ", walkers.size(), " w0 ", walkers[0].f[0].position)
 	print("FIGHT hp ", hp, " foe ", foes[0].hp, " ", foes[1].hp, " turn ", turn, " busy ", busy)
 	get_tree().quit()
 
@@ -1265,7 +1579,17 @@ func _talk() -> void:
 		if folk[i][0].position.distance_to(player.position) < 2.6:
 			near = i
 	if near < 0:
-		prompt.text = ""
+		var c := _near_car()
+		var pk := _near_pickup()
+		prompt.text = "E   Take the " + pk.name if not pk.is_empty() else ("E   Get in" if not c.is_empty() else "")
+		if _e_down():
+			if not pk.is_empty():
+				pk.take.call()
+				speech.text = pk.say
+				pk.node.queue_free()
+				pickups.erase(pk)
+			elif not c.is_empty():
+				_get_in(c)
 		if talking >= 0:
 			folk[talking][0].get_child(1).get_meta("ap").play("m/idle", .3)
 			talking = -1
@@ -1334,15 +1658,26 @@ func _unhandled_input(e: InputEvent) -> void:
 		if busy or order[turn] != -1:
 			return
 		match e.physical_keycode:
-			KEY_1: _act("punch")
-			KEY_2: _act("shoot")
-			KEY_3: _act("brace")
-			KEY_4: _act("run")
+			KEY_1: _act("hit")
+			KEY_2: _act("heavy")
+			KEY_3: _act("shove")
+			KEY_4: _act("bottle")
+			KEY_5: _act("shoot")
+			KEY_6: _act("brace")
+			KEY_7: _act("run")
+			KEY_Q:
+				gun = (gun + 1) % guns.size()
+				_show()
 			KEY_LEFT, KEY_RIGHT:
 				var step := 1 if e.physical_keycode == KEY_RIGHT else fight.size() - 1
 				aim = (aim + step) % fight.size()
 				while fight[aim].hp <= 0:
 					aim = (aim + step) % fight.size()
+				_show()
+	elif e is InputEventKey and e.pressed and not e.echo and e.physical_keycode == KEY_F:
+		torch.visible = not torch.visible
+	elif e is InputEventKey and e.pressed and not e.echo and e.physical_keycode == KEY_Q:
+		gun = (gun + 1) % guns.size()
 	elif e is InputEventKey and e.pressed and not e.echo and e.physical_keycode == KEY_M:
 		chart.visible = not chart.visible
 		chart.queue_redraw()
@@ -1361,6 +1696,12 @@ func _physics_process(dt: float) -> void:
 		return
 	if chart.visible:
 		chart.queue_redraw()
+	_walkers(dt)
+	if not drv.is_empty():
+		_drive(dt)
+		if _e_down():
+			_get_out()
+		return
 	var v := Vector3.ZERO
 	if Input.is_physical_key_pressed(KEY_W): v.z -= 1
 	if Input.is_physical_key_pressed(KEY_S): v.z += 1

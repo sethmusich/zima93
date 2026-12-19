@@ -22,7 +22,7 @@ const M={pt:std({map:paint,vertexColors:true,roughness:.36,metalness:.2}),ro:ble
  /* ice */ic:std({map:PH.slab.map,normalMap:PH.slab.normalMap,normalScale:new T.Vector2(.25,.25),vertexColors:true,roughness:.16,metalness:.1}),
  /* lamp globes */lm:std({emissive:'#ffdfae',emissiveIntensity:1.5,vertexColors:true}),
  gz:std({color:'#cfd8da',vertexColors:true,transparent:true,opacity:.13,roughness:.08,depthWrite:false})};
-for(const k in window.MATP){const a=window.MATP[k],r=a.a&&photo(a.a);M[k]=std({map:a.d&&photo(a.d,1),normalMap:a.n&&photo(a.n),aoMap:r,roughnessMap:r,metalnessMap:r,roughness:1,metalness:r?.35:0,vertexColors:true,alphaTest:a.mask?.5:0,side:a.mask?T.DoubleSide:T.FrontSide})}window.MATP=null;
+for(const k in window.MATP){const a=window.MATP[k],r=a.a&&photo(a.a);M[k]=std({map:a.d&&photo(a.d,1),normalMap:a.n&&photo(a.n),aoMap:r,roughnessMap:r,metalnessMap:r,roughness:1,metalness:r?.35:0,vertexColors:true,alphaTest:a.mask?.5:0,side:a.mask||a.ds?T.DoubleSide:T.FrontSide});if(k.startsWith('p_h_')){M[k].color.setRGB(...a.c);if(!a.d)M[k].roughness=Math.max(.25,a.r);if(k.startsWith('p_h_fire'))M[k].color.multiplyScalar(2.6)}}window.MATP=null;
 /* in a fight, whatever stands between the camera and a fighter is cut away around them: pP holds where the fighters are */
 const seeU={pN:{value:0},pP:{value:[...Array(7)].map(()=>new T.Vector3())}};
 const seeHook=s=>{Object.assign(s.uniforms,seeU);s.vertexShader='varying vec3 vSee;\n'+s.vertexShader.replace('#include <project_vertex>',`#include <project_vertex>

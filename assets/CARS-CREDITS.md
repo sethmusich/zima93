@@ -17,5 +17,13 @@ These models come from Sketchfab (through the Objaverse collection) under the [C
 | .38 revolver | [Colt Python](https://sketchfab.com/3d-models/e47be5f609ef415f97b51b264cd16259) | Homeless_Models |
 | Deer rifle | [Marlin 336](https://sketchfab.com/3d-models/486cb43c6d52412aad3f210fef0685be) | calico16 |
 | Sawn-off shotgun | [Sawed-off Shotgun](https://sketchfab.com/3d-models/955a7d1a195848b990bd8362396375bd) | AnonyTheDrone |
+| Farmhouse | [Farmhouse _low-poly](https://sketchfab.com/3d-models/442eb96d05a24a3eb3325da990147264) | Raphael Escamilla |
+| House with porch | [Suburban House](https://sketchfab.com/3d-models/b8375c5e5e6b40639fc06492fbd95fcb) | mbuannoart |
+| Ranch house | [Country Home](https://sketchfab.com/3d-models/328df5999d704ffe9bfceb0e66fb540f) | jimbogies |
+| Trailer | [Hopper's Mobile Home](https://sketchfab.com/3d-models/f7423e66e638457fb2d2ad54b8ee89a4) | Sea Land Air |
+| Derelict house | [Countryside Home in USA](https://sketchfab.com/3d-models/6b456f3c136a462ba1b4147dde93df2a) | deerdesign.vn |
+| Old barn | [American Old Barn](https://sketchfab.com/3d-models/1d0b768a8e2449de990b3f69f94c5db6) | andrewriddle |
+| Fire station | [Fire Station No. 1](https://sketchfab.com/3d-models/87edf04deb28434993274d9f05070865) | CommonSpence |
 
+The buildings (`models3.js`, `skins5.js`) were also reduced, rescaled and had their ground planes removed.
 Props in `models.js`, `models2.js` and `skins*.js` are from Poly Haven (polyhaven.com), CC0.

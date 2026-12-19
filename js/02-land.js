@@ -63,6 +63,10 @@ const ROADL=[
  [8,[[-629,351],[-665,332],[-695,305],[-717,271],[-730,230],[-726,189],[-709,156],[-680,131],[-640,115],[-599,112],[-570,118]]], // academy
  [8,[[-656,512],[-610,516],[-560,522],[-505,534]]], // pleasant
  [8,[[367,-459],[320,-400],[296,-300],[296,-100],[330,60],[440,180],[620,283],[786,364]]], // Waugan Road, from Annabessacook Road down to East Monmouth
+ [7,[[-634,376],[-662,372],[-695,362],[-730,351],[-765,341],[-800,335]]], // 13 Blue Road, west off Main opposite Cumston Hall
+ [6,[[-730,351],[-740,378],[-756,398],[-772,410]]], // 14 Thompson Drive, off Blue Road towards the lake
+ [7,[[-667,622],[-635,630],[-600,645],[-565,665],[-535,690]]], // 15 Welch Avenue, east off Main below Maple Street
+ [7,[[-505,534],[-503,580],[-500,625],[-498,666]]], // 16 Gray Mill Road, from Pleasant Street down to Maple Street
 ].map(([w,P])=>({w,P:curve(P.map(WP)),H:null}));
 /* a road is smoother than the ground it crosses, but meets towns, the ice and the roads it joins exactly */
 ROADL.forEach((r,n)=>{const L=r.P,pin=L.map(([x,z])=>wetD(x,z)<1||SITEL.some(s=>hyp(x-s.x,z-s.z)<s.r));let H=L.map(([x,z])=>natural(x,z));for(const e of[0,L.length-1]){let b=10;for(const q of ROADL.slice(0,n))q.P.forEach(([x,z],i)=>{const d=hyp(x-L[e][0],z-L[e][1]);if(d<b){b=d;H[e]=q.H[i]}})}pin[0]=pin[L.length-1]=true;for(let k=0;k<420;k++)H=H.map((h,i)=>pin[i]?h:h*.5+(H[i-1]+H[i+1])*.25);r.H=H});

@@ -92,7 +92,7 @@ const GSTORE={};{const[x,z]=onMain(498,16),W=14,D=11;const[dx,dz]=doorAt(x,z,E_,
  BENCH.push([...doorAt(x,z,E_,-4.5,D/2+1.6),E_]);for(const[u,v,k]of[[W/2+1.4,1,'crate'],[W/2+1.4,-3,'bin']]){const[a,b]=doorAt(x,z,E_,u,v);LOOT.push({x:a,z:b,k})}}
 /* street lamps down Main Street, and the parked cars */
 for(let z=350;z<540;z+=30){const s=(z/30)%2<1?-1:1,[x,q]=onMain(z,s*6.4);thing(x,q,()=>poleLight(s<0?W_:E_))}
-PARKED.push([...onMain(448,-6.2),-PI/2,'#7a2f34'],[...onMain(464,-6.2),-PI/2,'#2c3a4c'],[...onMain(490,6.2),PI/2,'#c9c2b4'],[...onMain(506,6.2),PI/2,'#3a4a3c'],[KWIK.px+1.6,KWIK.pz,0,'#8a8f92'],[...onMain(431,-6.2),-PI/2,'#d8d4cc']);
+PARKED.push([...onMain(448,-5.3),-PI/2,'#7a2f34'],[...onMain(464,-5.3),-PI/2,'#2c3a4c'],[...onMain(490,5.3),PI/2,'#c9c2b4'],[...onMain(506,5.3),PI/2,'#3a4a3c'],[KWIK.px+1.6,KWIK.pz,0,'#8a8f92'],[...onMain(431,-5.3),-PI/2,'#d8d4cc']);
 
 /* ---------- the rest of the town and the country ---------- */
 /* Monmouth Academy: brick, two floors, the gym on the end */
@@ -126,7 +126,7 @@ PARKED.push([...onMain(448,-6.2),-PI/2,'#7a2f34'],[...onMain(464,-6.2),-PI/2,'#2
 
 const RAIL=curve([[-505,180],[-520,250],[-560,400],[-600,470],[-625,502],[-664,533],[-700,570],[-735,615],[-765,665],[-790,720]]);
 /* ---------- houses along the roads, a little apart, each facing its road ---------- */
-{const near_=(x,z,r)=>FOOT.some(([a,b,q])=>hyp(a-x,b-z)<q+r);const sides=[[1,1.6],[0,1],[2,.9],[3,.8],[4,1.4],[5,.9],[6,.6],[7,1.6],[8,1.1],[9,1.2],[10,1.4],[11,1.4],[12,.9]];
+{const near_=(x,z,r)=>FOOT.some(([a,b,q])=>hyp(a-x,b-z)<q+r);const sides=[[1,1.6],[0,1],[2,.9],[3,.8],[4,1.4],[5,.9],[6,.6],[7,1.6],[8,1.1],[9,1.2],[10,1.4],[11,1.4],[12,.9],[13,1.5],[14,1.4],[15,1.4],[16,1.1]];
  /* what stands in the yard: a shed, the woodpile, a snowman, a fence, the big dish, a hoop over the drive, the gas tank */
  const yard=(x,z,ry,W,D,q)=>{const h=k=>hash2(q,k),at=(u,v)=>doorAt(x,z,ry,u,v),ok=(a,b,r)=>!near_(a,b,r)&&roadE(a,b)>3&&inLand(a,b,6),sn='#e6e6ee';
   if(h(1)<.4){const[a,b]=at(-W/2-3.4,-D/2+1.2);if(ok(a,b,2.4))thing(a,b,()=>{put('bd',box(3,2.1,2.4),0,1.05,0,pick(['#7a3a30','#6a7a6a','#8a7b6c','#d8d4c8']),ry);put('cr',taper(3.3,.7,2.7,1,.08),0,2.45,0,'#3a3634',ry);put('sn',taper(3.1,.5,2.5,1,.08),0,2.66,0,sn,ry);put('wo',box(.9,1.7,.05),...turnXZ(ry,0,1.22).reduce((o,v,i)=>(i?o.push(v):o.push(v,.85),o),[]),'#4a3a2c',ry);solid(0,0,3,3,2.4)})}
@@ -159,7 +159,7 @@ const hydrant=(x,z)=>thing(x,z,()=>{put('me',cyl(.13,.15,.62,10),0,.31,0,'#b3262
 const mailBlue=(x,z,ry)=>thing(x,z,()=>{for(const a of[-.22,.22])for(const b of[-.2,.2])put('ir',box(.05,.3,.05),a,.15,b,'#25335a');put('me',rb(.55,.85,.5,.3),0,.72,0,'#2c3d6e',ry);put('me',cyl(.275,.275,.55,12,),0,1.15,0,'#2c3d6e',ry,0,PI/2);put('vc',box(.3,.04,.02),Math.sin(ry)*.26,1.0,Math.cos(ry)*.26,'#e8e4da',ry);put('sn',sc(.5,.08,.55),0,1.45,0,'#eef');solid(0,0,.6,.6,1.4)});
 const newsBox=(x,z,ry,c)=>thing(x,z,()=>{put('ir',box(.06,.5,.06),0,.25,0,'#3a3a3a');put('me',rb(.45,.6,.4,.3),0,.8,0,c,ry);put('wl',box(.32,.24,.02),Math.sin(ry)*.21,.9,Math.cos(ry)*.21,'#d8d4c8',ry);put('sn',sc(.42,.05,.38),0,1.12,0,'#eef')});
 /* where the side roads meet a bigger one, a stop sign 14 m back on the right */
-for(const[n,end]of[[10,0],[3,0],[9,0],[11,0],[1,1],[7,1],[6,0],[12,1],[2,0],[8,0]]){const L=ROADL[n].P,i=end?L.length-5:4,j=end?L.length-1:0,dx=L[j][0]-L[i][0],dz=L[j][1]-L[i][1],l=hyp(dx,dz)||1,ux=dx/l,uz=dz/l;stopSign(L[i][0]-uz*5.4,L[i][1]+ux*5.4,Math.atan2(-ux,-uz))}
+for(const[n,end]of[[10,0],[3,0],[9,0],[11,0],[1,1],[7,1],[6,0],[12,1],[2,0],[8,0],[13,0],[14,0],[15,0],[16,0],[16,1]]){const L=ROADL[n].P,i=end?L.length-5:4,j=end?L.length-1:0,dx=L[j][0]-L[i][0],dz=L[j][1]-L[i][1],l=hyp(dx,dz)||1,ux=dx/l,uz=dz/l;stopSign(L[i][0]-uz*5.4,L[i][1]+ux*5.4,Math.atan2(-ux,-uz))}
 /* Main Street: hydrants, crosswalks, flags, a mailbox and the newspapers outside Leone's */
 for(let z=360;z<530;z+=46){const s=(z/46|0)%2?1:-1,[x,q]=onMain(z,s*6.9);hydrant(x,q)}
 for(const z of[357,488]){const[x,q]=onMain(z,0),[x2,q2]=onMain(z+2,0),a=Math.atan2(x2-x,q2-q);thing(x,q,()=>{for(let k=-3.3;k<=3.3;k+=.95)put('sn',box(.5,.02,2.6),Math.cos(a)*k,.075,-Math.sin(a)*k,'#e9e9e2',a)})}
@@ -277,20 +277,42 @@ const tubeIn=(x,y,z,ry=0)=>{put('lm',box(1.3,.05,.22),x,y,z,'#f4f8ff',ry);lampIn
  /* a fountain, a bench, and the mop left standing */put('vc',rb(.5,.3,.4,.5),x+10.7,.95,z+.6,'#b9bcbc');put('vc',box(.4,.8,.3),x+10.75,.4,z+.6,'#a8a8a0');scanAt('bench',x-7.5,z+2.5,PI);solid(x-7.5,z+2.5,1.8,.6,.8);put('vc',cyl(.22,.19,.34,10),x+3.2,.17,z+1.4,'#c9a43a');put('wo',cyl(.015,.015,1.5,6),x+3.26,.85,z+1.4,'#8a6a4a',0,0,.2);round(x+3.2,z+1.4,.25);
  for(const u of[-7.5,-2.5,2.5,7.5])tubeIn(x+u,3.14,z,PI/2);for(const u of[-3.2,3.2])put('wo',box(1.5,2.3,.08),x+u*.25,1.15,z+2.97,'#5a4030')}
 
+/* ---------- things that make the rooms lived in ---------- */
+const BULBC=['#ff5a4a','#ffc04a','#5ac8ff','#7aff8a'];
+const xmasTree=(x,z,h=1.9)=>{put('wo',cyl(.06,.06,.3,6),x,.15,z,'#4a3426');for(let i=0;i<3;i++){const r=h*(.34-i*.09),y=.3+h*(.2+i*.27);put('vc',new T.ConeGeometry(r,h*.42,9),x,y,z,i%2?'#1f4a30':'#24553a');for(let k=0;k<5;k++){const a=k*1.26+i*.7;put('lm',new T.SphereGeometry(.035,6,5),x+Math.cos(a)*r*.72,y-h*.12,z+Math.sin(a)*r*.72,BULBC[(k+i)%4])}}put('lm',new T.SphereGeometry(.06,6,5),x,.3+h*1.03,z,'#ffe9a0');const g=sprite('#ffd9a0',1.6,.35);g.position.set(x,h*.6,z);g.in_=1;S.add(g);round(x,z,.35)};
+const garland=(x0,z0,x1,z1,y)=>{const n=Math.round(hyp(x1-x0,z1-z0)/.32);for(let i=0;i<=n;i++){const t=i/n;put('lm',new T.SphereGeometry(.03,6,5),lp(x0,x1,t),y-Math.sin(t*PI*4)**2*.09,lp(z0,z1,t),BULBC[i%4])}};
+const paper=(x,y,z,ry,c='#efe8d6',w=.22,h=.3)=>put('wl',box(w,h,.006),x,y,z,c,ry);
+{/* Leone's */const x=3240,z=0;xmasTree(x+6.5,z-3.7,2);garland(x-6.8,z+4.6,x+1.4,z+4.6,2.95);garland(x-3.2,z-2.06,x+5.2,z-2.06,1.02);
+ /* the jukebox by the wall */put('vc',rb(.9,1.35,.55,.35),x-7.05,.68,z+.4,'#6a1f24',PI/2);put('lm',box(.02,.5,.62),x-6.76,1,z+.4,'#ffc27a');put('vc',box(.03,.3,.7),x-6.75,.45,z+.4,'#c9a25a');{const g=sprite('#ffb060',1.8,.4);g.position.set(x-6.6,1,z+.4);g.in_=1;S.add(g)}solid(x-7.05,z+.4,.6,.9,1.4);
+ /* ketchup, mustard and napkins on every table */for(const X of[-4.4,-.4,3.6]){put('vc',cyl(.03,.035,.17,8),x+X+.32,.87,z+3.12,'#a8281e');put('vc',cyl(.03,.035,.17,8),x+X+.4,.87,z+3.05,'#d8b02a');put('ir',box(.12,.1,.07),x+X+.2,.84,z+3.16,'#b9bcbc');paper(x+X-.3,.795,z+2.75,.3,'#efe8d6',.2,.006)}
+ /* the pie case on the counter, mugs, a newspaper */for(const u of[-.8,.8])put('ir',box(.03,.36,.5),x+1.6+u,1.27,z-2.5,'#b9bcbc');put('ir',box(1.66,.03,.52),x+1.6,1.46,z-2.5,'#b9bcbc');for(let i=0;i<3;i++){put('vc',cyl(.15,.17,.05,12),x+1.1+i*.5,1.12,z-2.5,'#c9a25a');put('vc',cyl(.13,.13,.03,12),x+1.1+i*.5,1.16,z-2.5,['#7a2a2a','#e8dcc0','#5a3a24'][i])}for(const u of[-2.2,-.9,3.2])scanAt('cup',x+u,z-2.2,u,1,1.09);put('wl',box(.4,.01,.3),x+.2,1.1,z-2.2,'#d8d4c8',.3);
+ sign('TODAY|FISH CHOWDER 1.75|MEATLOAF PLATE 3.25|PIE .95 · COFFEE .50',2,1.1,'#1f2a24','#efe8c8',x+4.4,2.1,z-4.64,0,.5);sign('DECEMBER 1993',.5,.7,'#efe8d6','#8a2a24',x-7.46,1.8,z-1.6,PI/2,.3);put('vc',box(1.4,.02,.9),x+6.6,.03,z+3.2,'#3a2c26');
+ /* coats on the rack, boots by the door */put('vc',rb(.38,.9,.18,.6,14),x+1.75,1.15,z+4.2,'#6a4a3a');put('vc',rb(.3,.2,.14,.5),x+6.9,.1,z+2.5,'#2a2420');put('vc',rb(.3,.2,.14,.5),x+7.05,.1,z+2.75,'#2a2420',.4)}
+{/* the Kwik Shop */const x=3440,z=0;garland(x-4.75,z-2.7,x-4.75,z+1.1,1.06);
+ /* magazines and newspapers by the door */put('ir',box(1.6,1.5,.3),x+3.4,.75,z+3.8,'#3a3c3e');for(let r=0;r<3;r++)for(let i=0;i<6;i++)paper(x+2.75+i*.26,.45+r*.42,z+3.63,PI,['#b83a2a','#2f5a8a','#d8b02a','#3a6a4a','#e8e2d0','#6a2a5a'][(i+r)%6],.22,.3);for(let i=0;i<5;i++)put('wl',box(.42,.03,.32),x-1.6,.04+i*.03,z+3.3,i%2?'#d8d4c8':'#cfcabc',.05*i);sign('KENNEBEC JOURNAL 35¢',.9,.2,'#efe8d6','#22262a',x-1.6,.4,z+3.96,PI,.6);
+ /* the lottery machine, a jar, a mat, the mop bucket */put('vc',box(.4,.5,.4),x-4.3,1.31,z+1.3,'#2f5a3a');put('lm',box(.3,.2,.02),x-4.09,1.36,z+1.3,'#f4e8a0',PI/2);put('gz',cyl(.09,.09,.22,10),x-4.2,1.17,z-.9,'#fff');put('vc',box(1.5,.02,1),x+1,.03,z+3.1,'#2a2c2e');put('vc',cyl(.22,.19,.34,10),x+5.4,.17,z-2.6,'#c9a43a');put('wo',cyl(.015,.015,1.5,6),x+5.45,.85,z-2.6,'#8a6a4a',0,0,.2);
+ for(const[u,v,c]of[[-5.96,-.2,'#b83a2a'],[-5.96,.3,'#2f5a8a'],[-5.96,-3,'#d8b02a']])paper(x+u,1.9,z+v,PI/2,c,.4,.55);sign('WE CARD|UNDER 18 NO TOBACCO',.9,.4,'#efe8d6','#8a2a24',x-5.96,2.6,z+.4,PI/2,.55);xmasTree(x-3.6,z+3.5,1.2)}
+{/* the police station */const x=3640,z=0;xmasTree(x+.15,z-3.66,.7);put('wo',box(1.7,.02,.62),x+.15,1.41,z-3.66,'#5a4030');
+ /* the notice board, crowded */put('wo',box(2.2,1.3,.04),x+3.9,1.9,z-3.95,'#b99a6a');for(let i=0;i<11;i++)paper(x+3+hash2(i,3)*1.8,1.45+hash2(i,5)*.85,z-3.92,(hash2(i,7)-.5)*.3,['#efe8d6','#e8dca8','#d8e2e8','#f0d8d0'][i%4],.2+hash2(i,9)*.12,.26);
+ /* coats, a hat, boxes of files, the wastebasket */for(const[u,c]of[[-.3,'#24304a'],[.2,'#3a3a3c']])put('vc',rb(.4,.95,.16,.6,14),x-5.3,1.35,z-.6+u*2,c,PI/2);put('vc',cyl(.17,.2,.1,12),x-5.25,1.95,z-.6,'#24304a');for(const[u,v,r]of[[4.6,-3.4,.1],[4.7,-3.35,-.2]])scanAt('carton',x+u,z+v,r,1.2,u>4.65?.42:0);put('me',cyl(.16,.13,.34,10),x-1.3,.17,z-2.4,'#5a5e60');
+ /* in the cell: a tin cup, a blanket */put('vc',cyl(.04,.04,.09,8),x+3.6,.7,z+3.4,'#b9bcbc');put('vc',box(.9,.06,.7),x+4.8,.68,z+3.5,'#5a6a5a');put('wl',box(.3,.01,.42),x-2.9,.8,z-1.75,'#efe8d6',.5);put('vc',box(1.5,.02,1),x,.03,z+3.1,'#2a2c2e')}
+{/* the Academy hall */const x=3840,z=0;garland(x-1.7,z-2.48,x+1.7,z-2.48,2.05);for(let i=0;i<9;i++)paper(x-9.6+hash2(i,2)*2.4,1.3+hash2(i,4)*.8,z+2.96,PI,['#e8dca8','#d8e2e8','#f0d8d0','#efe8d6'][i%4],.24,.32);put('wo',box(2.8,1.3,.04),x-8.4,1.7,z+2.98,'#b99a6a');
+ /* a lost mitten, a wet floor sign, somebody's gym bag */put('vc',rb(.12,.05,.2,.6),x-3.3,.04,z+.7,'#8a3b2c',.7);put('wl',box(.3,.6,.02),x+3.9,.3,z+1.1,'#e8c02a',.3,-.25);put('wl',box(.3,.6,.02),x+3.9,.3,z+1.3,'#e8c02a',.3,.25);put('vc',rb(.6,.3,.3,.5),x-6.6,.6,z+2.45,'#2f4a6a',.1)}
+
 /* ---------- the old railroad: it comes down east of Main Street, crosses it below the general store and runs on past the beach ---------- */
 {const L=RAIL;for(let i=0;i<L.length-1;i++){const[a,b]=L[i],[c,d]=L[i+1],x=(a+c)/2,z=(b+d)/2,r=Math.atan2(c-a,d-b),len=hyp(c-a,d-b)+.1;if(!inLand(x,z,4))continue;const onRoad=roadE(x,z)<1.5;
   thing(x,z,()=>{if(!onRoad){put('cn',box(3.2,.16,len),0,.06,0,'#6a6660',r);for(let t=-len/2+.4;t<len/2;t+=.8)put('wo',box(2.5,.12,.24),Math.sin(r)*t,.17,Math.cos(r)*t,'#3a2c24',r);put('sn',box(1.1,.05,len),0,.2,0,'#dfe2ea',r)}for(const q of[-.72,.72])put('ir',box(.07,.15,len),Math.cos(r)*q,onRoad?.06:.28,-Math.sin(r)*q,'#5a4034',r)})}
  /* crossbucks where it crosses Main Street */for(const[zz,o,ry]of[[523,6.4,PI],[543,-6.4,0]]){const[x,z]=onMain(zz,o);thing(x,z,()=>{put('ir',box(.1,3.4,.1),0,1.7,0,'#d8d8d4');for(const q of[-.75,.75])put('bd',box(1.9,.2,.04),0,2.9,0,'#f4f4f0',ry,0,q);put('vc',box(.5,.5,.05),0,2.1,0,'#22262a',ry);round(0,0,.15)})}}
 
 /* ---------- sidewalks along Main Street through the village ---------- */
-for(let zz=342;zz<=520;zz+=4)for(const o of[-6.4,6.4]){const[x,z]=onMain(zz,o),[x2,z2]=onMain(zz+2,o),a=Math.atan2(x2-x,z2-z);thing(x,z,()=>{put('cn',box(1.5,.09,4.15),0,.05,0,hash2(zz,o)<.5?'#8f8b86':'#99958f',a);put('cn',box(.14,.16,4.15),Math.cos(a)*(o>0?-.8:.8),.08,-Math.sin(a)*(o>0?-.8:.8),'#77736e',a)})}
+for(let zz=342;zz<=520;zz+=4)for(const o of[-7.5,7.5]){const[x,z]=onMain(zz,o),[x2,z2]=onMain(zz+2,o),a=Math.atan2(x2-x,z2-z);if(ROADL.some((R_,n)=>n!=1&&lineD(R_.P,x,z)<6.5))continue;thing(x,z,()=>{put('cn',box(1.5,.09,4.15),0,.05,0,hash2(zz,o)<.5?'#8f8b86':'#99958f',a);put('cn',box(.14,.16,4.15),Math.cos(a)*(o>0?-.8:.8),.08,-Math.sin(a)*(o>0?-.8:.8),'#77736e',a)})}
 
 /* ---------- road signs: green street blades at the corners, route markers, speed limits ---------- */
 const plateM={},plate=(id,w,h,f)=>plateM[id]||(plateM[id]=new T.MeshLambertMaterial({map:cv(w,h,f)}));
 const SANS='"Arial Narrow","Helvetica Neue",Arial,sans-serif';
 const blade=t=>plate('b'+t,256,48,(g,w,h)=>{g.fillStyle='#1c6a42';g.fillRect(0,0,w,h);g.strokeStyle='#e8efe8';g.lineWidth=3;g.strokeRect(3,3,w-6,h-6);g.fillStyle='#f4f6f2';g.font='bold 28px '+SANS;g.textAlign='center';g.textBaseline='middle';g.fillText(t,w/2,h/2+2,w-18)});
 const twoSided=(mat,w,h,y,r)=>{for(const q of[0,PI]){const m=new T.Mesh(new T.PlaneGeometry(w,h),mat);m.position.set(Math.sin(r+q)*.014,y,Math.cos(r+q)*.014);m.rotation.y=r+q;S.add(m)}};
-const RNAME=['ROUTE 202','MAIN ST','BLAISDELL RD','BERRY RD','MAPLE ST','SANBORN RD','ANNABESSACOOK RD','N MAIN ST','WILSON POND RD','BEACH RD','ACADEMY RD','PLEASANT ST','WAUGAN RD'];
+const RNAME=['ROUTE 202','MAIN ST','BLAISDELL RD','BERRY RD','MAPLE ST','SANBORN RD','ANNABESSACOOK RD','N MAIN ST','WILSON POND RD','BEACH RD','ACADEMY RD','PLEASANT ST','WAUGAN RD','BLUE RD','THOMPSON DR','WELCH AVE','GRAY MILL RD'];
 ROADL.forEach((R_,n)=>{if(!RNAME[n])return;for(const end of[0,1]){const L=R_.P,j=end?L.length-1:0,i=end?L.length-4:3,dx=L[j][0]-L[i][0],dz=L[j][1]-L[i][1],l=hyp(dx,dz)||1,ux=dx/l,uz=dz/l;let m=-1,bd=16;ROADL.forEach((Q,k)=>{if(k==n||!RNAME[k])return;const d=lineD(Q.P,L[j][0],L[j][1]);if(d<bd){bd=d;m=k}});if(m<0)continue;
   const x=L[j][0]-ux*9+uz*5.6,z=L[j][1]-uz*9-ux*5.6,a=Math.atan2(ux,uz);thing(x,z,()=>{put('ir',box(.06,3.2,.06),0,1.6,0,'#8a8f92');twoSided(blade(RNAME[n]),1.2,.22,2.92,a+PI/2);twoSided(blade(RNAME[m]),1.2,.22,3.16,a)})}});
 const shield=(t,us)=>plate('s'+t,128,128,(g,w,h)=>{g.fillStyle=us?'#16181a':'#f2f2ee';g.fillRect(0,0,w,h);if(us){g.fillStyle='#f2f2ee';g.beginPath();g.moveTo(14,22);g.quadraticCurveTo(40,30,64,14);g.quadraticCurveTo(88,30,114,22);g.quadraticCurveTo(122,70,64,118);g.quadraticCurveTo(6,70,14,22);g.fill()}else{g.strokeStyle='#16181a';g.lineWidth=6;g.strokeRect(6,6,w-12,h-12)}g.fillStyle='#16181a';g.font='bold 58px '+SANS;g.textAlign='center';g.textBaseline='middle';g.fillText(t,w/2,h/2+4)});

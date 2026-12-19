@@ -42,10 +42,10 @@ const mOut=sh(`uniform sampler2D a,g;uniform vec2 r;uniform float e,time,k,other
 float h(vec2 p){return fract(sin(dot(p,vec2(12.9898,78.233)))*43758.5453);}
 vec3 aces(vec3 x){x*=e*.6;return clamp((x*(2.51*x+.03))/(x*(2.43*x+.59)+.14),0.,1.);}
 float by(vec2 p){p=mod(floor(p),4.);float x=p.x,y=p.y;float a=mod(x,2.),b=mod(y,2.),c=floor(x/2.),d=floor(y/2.);return(4.*mod(a*2.+b*3.,4.)+mod(c*2.+d*3.,4.))/16.-.47;}
-void main(){vec2 p=1./r,u=v;u.y+=(mod(floor(time*60.),2.)-.5)*p.y*.22*k;float o=p.x*(.75+1.1*pow(abs(v.x-.5)*2.,2.))*k;
+void main(){vec2 p=1./r,u=v;/* square, sharp pixels: no blur between them */if(k>.5)u=(floor(v*r)+.5)*p;float o=p.x*.25*pow(abs(v.x-.5)*2.,2.)*k;
  vec3 c=vec3(texture2D(a,u+vec2(o,0.)).r,texture2D(a,u).g,texture2D(a,u-vec2(o,0.)).b);
- vec3 l=texture2D(a,u-vec2(p.x*2.2,0.)).rgb;float y=dot(c,vec3(.3,.59,.11));vec3 ch=mix(c-y,l-dot(l,vec3(.3,.59,.11)),.45*k);c=y+ch;
- c+=texture2D(g,v).rgb*mix(.32,.5,k);c=aces(max(c,0.));c=pow(c,vec3(1./2.2));
+ vec3 l=texture2D(a,u-vec2(p.x*2.2,0.)).rgb;float y=dot(c,vec3(.3,.59,.11));vec3 ch=mix(c-y,l-dot(l,vec3(.3,.59,.11)),.08*k);c=y+ch;
+ c+=texture2D(g,v).rgb*mix(.32,.38,k);c=aces(max(c,0.));c=pow(c,vec3(1./2.2));
  float q=dot(c,vec3(.3,.59,.11));c=mix(vec3(q),c,mix(1.06,.62,k));c=mix(c,c*vec3(.9,.985,1.05)+vec3(.006,.02,.03)*(1.-q),(1.-other)*k);c=(c-.5)*mix(1.07,1.14,k)+mix(.5,.485,k);
  c+=(h(v*r+fract(time)*91.)-.5)*gr;c=floor(c*31.+.5+by(v*r)*k)/31.*k*.7+c*(1.-k*.7);
  c*=1.-mix(.2,.42,k)*pow(length((v-.5)*vec2(1.05,1.15)),2.4)*1.6;gl_FragColor=vec4(c,1.);}`,{a:{value:null},g:{value:null},r:{value:new T.Vector2()},e:{value:1},time:{value:0},k:{value:1},other:{value:0},gr:{value:.05}});

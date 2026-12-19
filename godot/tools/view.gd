@@ -2,6 +2,7 @@
 # godot --path godot -s res://tools/view.gd -- <model.glb> <out prefix>
 extends SceneTree
 func _initialize():
+	root.always_on_top = true
 	await process_frame
 	var a = OS.get_cmdline_user_args()
 	var doc = GLTFDocument.new()

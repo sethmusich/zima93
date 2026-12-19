@@ -5,5 +5,18 @@ Models are used under [Creative Commons Attribution 4.0](https://creativecommons
 | In the game | Model | Made by |
 | --- | --- | --- |
 | Leone's diner, inside and out | [DINER](https://sketchfab.com/3d-models/15789955fbe642b19994da3cd9e725a8) | Elbolilloduro |
+| Farmhouse | [Farmhouse _low-poly](https://sketchfab.com/3d-models/442eb96d05a24a3eb3325da990147264) | Raphael Escamilla |
+| House with porch | [Suburban House](https://sketchfab.com/3d-models/b8375c5e5e6b40639fc06492fbd95fcb) | mbuannoart |
+| Ranch house | [Country Home](https://sketchfab.com/3d-models/328df5999d704ffe9bfceb0e66fb540f) | jimbogies |
+| Trailer | [Hopper's Mobile Home](https://sketchfab.com/3d-models/f7423e66e638457fb2d2ad54b8ee89a4) | Sea Land Air |
+| Blue house | [Countryside Home in USA](https://sketchfab.com/3d-models/6b456f3c136a462ba1b4147dde93df2a) | deerdesign.vn |
+| Grey house | [American style house](https://sketchfab.com/3d-models/fb722ab0446d45a8829d55f436e3c2ba) | Kishikov |
+| Old barn | [American Old Barn](https://sketchfab.com/3d-models/1d0b768a8e2449de990b3f69f94c5db6) | andrewriddle |
+| Brick block (not placed yet) | [Low-poly Old American brick building with shop.](https://sketchfab.com/3d-models/3170993b67ee4e58b27d69d5877f71bd) | Orzechu |
+| Fire station | [Fire Station No. 1](https://sketchfab.com/3d-models/87edf04deb28434993274d9f05070865) | CommonSpence |
+| Fir | [Pine Tree [Game-ready]](https://sketchfab.com/3d-models/dc3fbd9205cf4027a4455d1f415e0478) | Wenedi |
+| Spruce | [low poly Christmas tree](https://sketchfab.com/3d-models/bacdf9be9880497cbb2d6d12e30349c0) | v124entkl |
+| Dead pine | [Mid Poly Dead Pine Tree](https://sketchfab.com/3d-models/84b73e8b6efb4ca7b47409c89689927a) | sujirour |
+| Street light | [Street light](https://sketchfab.com/3d-models/aa9ee1dba1324584a063a2da00fb71d9) | thundermind |
 
 Changes: rescaled, grass and roof turned to snow, lamps given real lights, some background planes hidden.

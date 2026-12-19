@@ -17,3 +17,5 @@ These models come from Sketchfab (through the Objaverse collection) under the [C
 | .38 revolver | [Colt Python](https://sketchfab.com/3d-models/e47be5f609ef415f97b51b264cd16259) | Homeless_Models |
 | Deer rifle | [Marlin 336](https://sketchfab.com/3d-models/486cb43c6d52412aad3f210fef0685be) | calico16 |
 | Sawn-off shotgun | [Sawed-off Shotgun](https://sketchfab.com/3d-models/955a7d1a195848b990bd8362396375bd) | AnonyTheDrone |
+
+Props in `models.js`, `models2.js` and `skins*.js` are from Poly Haven (polyhaven.com), CC0.

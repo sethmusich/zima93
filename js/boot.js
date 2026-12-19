@@ -1,5 +1,5 @@
 /* loads the library, the character data and then the game, in order, showing progress on the title screen */
-{const A=['anims','lyosha','marat','misha','nina','sveta','kostya','cold1','cold2','cold3','stoker','ped1','ped2','ped3','ped4','ped5','ped6','dog','tex1','tex2','tex3','models','skins1','skins2','skins3','cars1','cars2','guns'].map(n=>'assets/'+n+'.js'),
+{const A=['anims','lyosha','marat','misha','nina','sveta','kostya','cold1','cold2','cold3','stoker','ped1','ped2','ped3','ped4','ped5','ped6','dog','tex1','tex2','tex3','models','skins1','skins2','skins3','models2','skins4','cars1','cars2','guns'].map(n=>'assets/'+n+'.js'),
 J=['01-core','02-land','02-textures','02-assets','02-build','03-district','04-city','05-world','06-people','06-wear','07-cast','08-state','09-sound','10-combat','11-dialogue','12-story','13-ui','14-input','15-sim','16-cars','17-view','17-map','18-sandbox','20-rules','21-battle','22-country','19-main'].map(n=>'js/'+n+'.js'),
 L=['js/three.min.js',...A,...J],b=document.querySelector('#new');let n=0,bad=0;
 const go=()=>{for(const u of L){const s=document.createElement('script');s.src=u;s.async=false;s.onload=()=>{n++;if(!bad&&b.disabled)b.textContent=n<L.length?'Loading '+Math.round(n/L.length*100)+'%':b.textContent};s.onerror=()=>{bad=1;b.textContent='A file failed to load. Refresh to try again.'};document.body.append(s)}};

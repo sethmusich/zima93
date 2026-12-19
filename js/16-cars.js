@@ -1,7 +1,7 @@
 /* ---------- cars you can drive, and the traffic ---------- */
-/* the models are in assets/cars1.js and cars2.js, made by tools/cars.mjs. f: half the width that collides; vm, acc: speed and pull */
+/* the models are in assets/cars1.js, cars2.js and cars3.js, made by tools/cars.mjs. f: half the width that collides; vm, acc: speed and pull */
 const CGEO={},CTEX={};for(const a of window.CARP){Object.assign(CGEO,a.geo);Object.assign(CTEX,a.tex)}window.CARP=null;
-for(const[k,W,vm,acc,box]of[['zhig',.92,26,7.4],['est',.92,25,7],['mosk',.94,27,7.6],['volga',.98,28,8],['van',1,24,6.6,1],['cop',.92,30,8.6],['bus',1.3,13,3,2],['truck',1.25,18,5,2],['wreck',1.05,20,6],['volvo',.86,26,7]]){const g=CGEO[k],w=g.w;carKind[k]={L:g.L,H:g.H,W,vm,acc,box,wh:w}}
+for(const[k,W,vm,acc,box]of[['zhig',.92,26,7.4],['est',.92,25,7],['mosk',.94,27,7.6],['volga',.98,28,8],['van',1,24,6.6,1],['cop',.92,30,8.6],['bus',1.3,13,3,2],['truck',1.25,18,5,2],['wreck',1.05,20,6],['volvo',.86,26,7],['amb',1.05,24,6.4,2],['fvan',1.05,23,6.2,2],['ute',.95,27,7.4],['compact',.86,25,7],['boxt',1.2,17,4.6,2],['lifted',1,24,6.8,1]]){const g=CGEO[k],w=g.w;carKind[k]={L:g.L,H:g.H,W,vm,acc,box,wh:w}}
 const carPics={},carTex=k=>{if(carPics[k])return carPics[k];const a=CTEX[k],r=a.a&&photo(a.a),o={map:photo(a.d,1),normalMap:a.n&&photo(a.n)||null,roughnessMap:r||null,metalnessMap:r||null};if(a.flat){o.map.generateMipmaps=false;o.map.minFilter=o.map.magFilter=T.NearestFilter}return carPics[k]=Object.assign(o,{paint:a.paint})};
 /* paint goes only where the picture says there is paint; cars that have stood all night carry snow on everything that faces up */
 const carM=new Map(),carMat=(k,paint_,snowy)=>{const t=k=='glass'?null:carTex(k),id=k+(t&&t.paint?paint_:'')+(snowy?'*':'');if(carM.has(id))return carM.get(id);
@@ -19,7 +19,7 @@ const WHEELG=(()=>{const P_=[],N_=[],C_=[],add=(g,col,x=0,y=0)=>{g.rotateX(PI/2)
 const CARS=[];
 /* the same three names are used all over the city; which model stands there depends on its place in the list */
 /* the slots keep their old names: zhig, mosk and volga are '80s American sedans, est the wagon, van a pickup, truck the plough truck */
-const MODELOF={zhig:['zhig','mosk','zhig','est','volga'],volga:['volga','mosk'],van:['van'],bus:['bus'],truck:['truck'],cop:['cop'],volvo:['volvo']};
+const MODELOF={zhig:['zhig','mosk','compact','est','volga','ute','zhig'],volga:['volga','mosk','compact'],van:['van','lifted','fvan','van','ute'],amb:['amb'],boxt:['boxt'],bus:['bus'],truck:['truck'],cop:['cop'],volvo:['volvo']};
 const addCar=(kind,x,z,ry,color,o={})=>{const id=CARS.length,L_=MODELOF[kind],mk=o.old&&kind!='bus'?'wreck':o.path&&kind=='van'?'van':L_[id%L_.length],g=new T.Group(),K=carKind[mk],body=new T.Group(),pr=carParts(mk),snowy=!o.path,ms=[];g.add(body);const part=([k,q],to)=>{const m=new T.Mesh(q,carMat(k,color,snowy&&to==body));m.castShadow=k!='glass';m.receiveShadow=true;m.ck=k;ms.push(m);to.add(m);return m};for(const e of pr.m)part(e,body);
  const wheels=[];for(const[a,y,b,r]of K.wh){const p=new T.Group(),h=new T.Group(),m=new T.Group();p.position.set(a,y,b);if(b<0)h.rotation.y=PI;p.add(h);h.add(m);const q=new T.Mesh(WHEELG,WHEELM);q.scale.setScalar(r);q.castShadow=true;m.add(q);g.add(p);wheels.push({p,m,r,s:b<0?-1:1,f:a>0})}const sh=new T.Mesh(new T.PlaneGeometry(K.L*1.25,K.W*3),blobM);sh.rotation.x=-PI/2;sh.position.y=.075;g.add(sh);
  const hy=K.box==2?.95:.68,hl=[-1,1].map(s=>{const l=sprite('#ffe6b0',1.5,.85);l.position.set(K.L/2+.08,hy,s*K.W*.72);g.add(l);l.visible=false;return l}),tl=[-1,1].map(s=>{const l=sprite('#ff2a1a',.8,.8);l.position.set(-K.L/2-.06,hy+.04,s*K.W*.78);g.add(l);l.visible=false;return l});

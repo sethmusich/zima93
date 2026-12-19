@@ -18,7 +18,14 @@ const L={
  bus:{src:'sbus2',f:'-z',L:7.4,tris:5000},
  truck:{src:'plow2',f:'-z',L:5.6,tris:9000},
  volvo:{src:'volvo',f:'-x',L:4.8,tris:5000,flat:1,glass:/Material\.422/,paint:{'Material.428':1}},
- wreck:{src:'rusty',f:'-x',L:5.2,tris:9000,glass:/^trans$/,drop:/Mat_3/,nowheels:1}};
+ wreck:{src:'rusty',f:'-x',L:5.2,tris:9000,glass:/^trans$/,drop:/Mat_3/,nowheels:1},
+ /* a third pack: ONLY=3 node tools/cars.mjs <folder> <out> writes only cars3.js */
+ amb:{src:'amb',f:'-x',L:5.6,tris:8000,glass:/GLASS/,drop:/Material #31|INTERIOR/i},
+ fvan:{src:'shvan',f:'-x',L:5.3,tris:8000,glass:/GLASS/,drop:/Material #31|INTERIOR/i,paint:{Body:1}},
+ ute:{src:'dout',f:'-x',L:5.2,tris:8000,glass:/GLASS/,drop:/interior/i,paint:{Bodycolour:1}},
+ compact:{src:'kiri',f:'-x',L:4.4,tris:8000,glass:/GLASS/,drop:/INTERIOR/i,paint:{Bodycolor:1}},
+ boxt:{src:'lct',f:'+x',L:6.4,tris:8000,glass:/GLASS/,drop:/INTERIOR/i,paint:{bodycolor:1}},
+ lifted:{src:'light',f:'-x',L:5.0,tris:9000,glass:/GLASS/,drop:/interior/i,paint:{krmlghtbdy85_body:1}}};
 const G={pm:{src:'python2',L:.29,tris:2600,f:'-x'},tt:{src:'marlin',L:1.0,tris:2600,f:'+x',flat:1,paint:{}},saw:{src:'sawc',L:.52,tris:2400,f:'+x'}};
 const b64=a=>Buffer.from(a.buffer,a.byteOffset,a.byteLength).toString('base64'),r5=x=>+x.toFixed(5);
 const clean=s=>s.replace(/[^A-Za-z0-9]/g,'');
@@ -60,4 +67,4 @@ const build=async(id,o,tex)=>{const d=await io.read(`${D}/${o.src}.glb`),P={},ma
   /* a material with only a colour and no picture: a small plain one, all paint if it is the body */if(!bc){const c=mt.getBaseColorFactor(),A=Buffer.alloc(16*16*4);for(let i=0;i<256;i++){for(let q=0;q<3;q++)A[i*4+q]=pk?205:lin(c[q]);A[i*4+3]=pk?255:128}tex[k]={d:(await sharp(A,{raw:{width:16,height:16,channels:4}}).webp({lossless:true,exact:true}).toBuffer()).toString('base64'),paint:pk?1:0};continue}tex[k]={d:pk?await spray(Buffer.from(bc.getImage()),o.paint[pk],S):await webp(bc.getImage(),o.gun?384:/Bottom|Wheel|material$/.test(k)?512:S,80),n:nt&&await webp(nt.getImage(),o.gun?384:512,80),a:rt&&await webp(rt.getImage(),o.gun?256:512,72),paint:pk?1:0}}
  return{L:r5(size[0]),H:r5(size[1]),W:r5(size[2]/2),w:wheels.map(w=>[w.x,w.y,w.z,w.r].map(r5)),m,wm}};
 const out=async(f,n,list,gun)=>{const geo={},tex={};for(const k in list)geo[k]=await build(k,{...list[k],gun},tex);const s=`/* Models by the people in assets/CARS-CREDITS.md, CC BY 4.0, modified. Built by tools/cars.mjs */\n(window.${n}=window.${n}||[]).push(${JSON.stringify({geo,tex})});\n`;fs.writeFileSync(path.join(OUT,f),s);console.log(f,(s.length/1e6).toFixed(2),'MB')};
-const K=Object.keys(L),pk=a=>Object.fromEntries(a.map(k=>[k,L[k]]));await out('cars1.js','CARP',pk(K.slice(0,4)));await out('cars2.js','CARP',pk(K.slice(4)));await out('guns.js','CARP',G,1);
+const K=Object.keys(L),pk=a=>Object.fromEntries(a.map(k=>[k,L[k]]));if(process.env.ONLY=='3'){await out('cars3.js','CARP',pk(K.slice(10)));process.exit(0)}await out('cars1.js','CARP',pk(K.slice(0,4)));await out('cars2.js','CARP',pk(K.slice(4,10)));await out('cars3.js','CARP',pk(K.slice(10)));await out('guns.js','CARP',G,1);

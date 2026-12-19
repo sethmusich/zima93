@@ -13,6 +13,12 @@ These models come from Sketchfab (through the Objaverse collection) under the [C
 | School bus | [SCHOOL  BUS - low poly model](https://sketchfab.com/3d-models/08f1dfe418d2431bb1a6f48316208e88) | Jasmin Daniel |
 | Plough truck | [1992 Kumatsu Pickup with snowplow](https://sketchfab.com/3d-models/cbc0270ba3454167aeb8f9d460942f5e) | Andrew Duong |
 | Chief Annese’s sedan | [Low Poly Volvo 240](https://sketchfab.com/3d-models/d3b36d0e2cf94bd08cded7745ed97a65) | yokatann |
+| Ambulance | [Shvan '92 Ambulance - Low Poly model](https://sketchfab.com/3d-models/2856dd3c61f940909dced9a5c0379484) | Daniel Zhabotinsky |
+| Van | [Shvan '92 - Low poly model](https://sketchfab.com/3d-models/09d718c9cf72401b8534d265a06a803f) | Daniel Zhabotinsky |
+| Coupe pickup | [Doutrive '78 - Low poly model](https://sketchfab.com/3d-models/30700a84311c4bea9ef722f0773ce92a) | Daniel Zhabotinsky |
+| Compact sedan | [Kiri '86 - Low poly model](https://sketchfab.com/3d-models/5c17c582ef9549798f694b660feea42a) | Daniel Zhabotinsky |
+| Box truck | [LCT 3000 '95 - Low poly model](https://sketchfab.com/3d-models/663a0953c038434a918cb85725c88ffa) | Daniel Zhabotinsky |
+| Lifted pickup | [Lightbody Lifted '85 - Low poly model](https://sketchfab.com/3d-models/67beae18c3d24be68f9c8f0ec382d8e3) | Daniel Zhabotinsky |
 | Wreck | [Rusty Pontiac Bonneville](https://sketchfab.com/3d-models/4016c97b0756424cb62361738e0c91d9) | Mickael Boitte |
 | .38 revolver | [Colt Python](https://sketchfab.com/3d-models/e47be5f609ef415f97b51b264cd16259) | Homeless_Models |
 | Deer rifle | [Marlin 336](https://sketchfab.com/3d-models/486cb43c6d52412aad3f210fef0685be) | calico16 |

@@ -23,6 +23,8 @@ const SITES={
  camps:{x:905,z:700,r:30,n:'Summer camps',s:'Boarded up for winter, all but one.'},
  cemetery:{x:-596,z:344,r:20,keep:1,n:'Cemetery',s:'Fresh snow on every stone but one.'}};
 for(const k in SITES){const s=SITES[k];if(!s.keep)[s.x,s.z]=WP([s.x,s.z])}
+/* the Academy stands inside the loop of Academy Road; the fairgrounds are across the road, on the lake side */
+{const a=SITES.academy,f=SITES.fair,t=[a.x,a.z];a.x=f.x;a.z=f.z;[f.x,f.z]=t}
 /* curve through points, one sample every 4 m */
 const curve=(P,st=4)=>{const o=[];for(let i=0;i<P.length-1;i++){const a=P[i-1]||P[i],b=P[i],c=P[i+1],d=P[i+2]||c,n=Math.max(2,Math.ceil(hyp(c[0]-b[0],c[1]-b[1])/st));for(let k=0;k<n;k++){const t=k/n,f=q=>.5*(2*b[q]+(c[q]-a[q])*t+(2*a[q]-5*b[q]+4*c[q]-d[q])*t*t+(3*b[q]-a[q]-3*c[q]+d[q])*t*t*t);o.push([f(0),f(1)])}}o.push(P[P.length-1].slice());return o};
 const lineD=(L,x,z)=>{let m=1e9;for(let i=0;i<L.length-1;i++){const[a,b]=L[i],[c,d]=L[i+1],X=c-a,Z=d-b,t=cl(((x-a)*X+(z-b)*Z)/(X*X+Z*Z),0,1),e=(x-a-X*t)**2+(z-b-Z*t)**2;if(e<m)m=e}return Math.sqrt(m)};

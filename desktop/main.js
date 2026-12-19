@@ -1,4 +1,4 @@
-/* Zima 93 in a window of its own. The game is the same files as the web page */
+/* Nor’easter 93 in a window of its own. The game is the same files as the web page */
 const { app, BrowserWindow, Menu, shell } = require('electron');
 const path = require('path');
 
@@ -10,7 +10,7 @@ let win;
 const open = () => {
   win = new BrowserWindow({
     width: 1440, height: 900, minWidth: 900, minHeight: 600,
-    title: 'Zima 93', backgroundColor: '#4d5253', show: false,
+    title: 'Nor’easter 93', backgroundColor: '#4d5253', show: false,
     icon: path.join(__dirname, 'icon.png'),
     webPreferences: { contextIsolation: true, sandbox: true, nodeIntegration: false, backgroundThrottling: true }
   });
@@ -27,7 +27,7 @@ const open = () => {
 /* a short menu: the usual one has shortcuts (reload, zoom, close) that are easy to hit while playing */
 const mac = process.platform === 'darwin';
 Menu.setApplicationMenu(mac ? Menu.buildFromTemplate([
-  { label: 'Zima 93', submenu: [{ role: 'about' }, { type: 'separator' }, { role: 'hide' }, { role: 'quit' }] },
+  { label: 'Nor’easter 93', submenu: [{ role: 'about' }, { type: 'separator' }, { role: 'hide' }, { role: 'quit' }] },
   { label: 'Window', submenu: [{ role: 'togglefullscreen' }, { role: 'minimize' }] }
 ]) : null);
 

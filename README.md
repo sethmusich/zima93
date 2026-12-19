@@ -1,4 +1,4 @@
-# Zima 93
+# Nor’easter 93
 
 A 3D psychological horror RPG and sandbox set in Monmouth, Maine, the lakes and back roads around it, December 1993.
 
@@ -15,7 +15,7 @@ There is also a desktop version, see below.
 | Left, right arrows | Turn the camera (it also follows you) | Turn the camera |
 | Click | Start a fight with whoever is in reach | |
 | Shift | Run (hold, uses energy) | |
-| Space | Also runs | Handbrake |
+| Space | | Handbrake |
 | X | Switch between walking and jogging | |
 | E | Talk, open, pick up, get in | Get out |
 | Q, F, G | Eat, flashlight, throw a bottle | |
@@ -87,4 +87,4 @@ The app appears in `desktop/out`. Only the version for Macs with Apple chips has
 - Props and surface photos: [Poly Haven](https://polyhaven.com), CC0 (no credit required, given gladly)
 - Cars and guns: 13 models from Sketchfab, CC BY 4.0. The authors must be credited: see `assets/CARS-CREDITS.md`, also shown under Settings in the game
 - three.js: MIT licence, see `js/three-LICENSE.txt`
-- Fonts: Stalinist One and PT Sans Narrow, SIL Open Font License 1.1
+- Fonts: Alfa Slab One and PT Sans Narrow, SIL Open Font License 1.1

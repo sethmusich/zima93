@@ -1,8 +1,8 @@
 {
   "name": "zima93",
-  "productName": "Zima 93",
+  "productName": "Nor’easter 93",
   "version": "0.1.0",
-  "description": "Zima 93 as a desktop app",
+  "description": "Nor’easter 93 as a desktop app",
   "private": true,
   "main": "main.js",
   "scripts": {

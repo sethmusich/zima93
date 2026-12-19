@@ -32,6 +32,7 @@ var packed := {}
 func _ready() -> void:
 	M = JSON.parse_string(FileAccess.get_file_as_string("res://data/map.json"))
 	nx = int(M.nx); nz = int(M.nz); G = float(M.G); x0 = float(M.bounds[0]); z0 = float(M.bounds[2])
+	_finer()
 	_sky()
 	_road_prep()
 	_ground()
@@ -135,6 +136,28 @@ func _ground() -> void:
 	add_child(sb)
 
 # ---------- roads ----------
+# The exported ground is a point every 8 m, too coarse beside an 8 m road. Double it to every 4 m.
+func _finer() -> void:
+	var H: Array = M.h
+	var W: Array = M.w
+	var mx := nx * 2 - 1; var mz := nz * 2 - 1
+	var H2 := []; var W2 := []
+	H2.resize(mx * mz); W2.resize(mx * mz)
+	for j in mz:
+		var j0: int = j / 2; var j1: int = min(nz - 1, j0 + (j % 2))
+		for i in mx:
+			var i0: int = i / 2; var i1: int = min(nx - 1, i0 + (i % 2))
+			H2[j * mx + i] = (float(H[j0 * nx + i0]) + float(H[j0 * nx + i1]) + float(H[j1 * nx + i0]) + float(H[j1 * nx + i1])) / 4
+			W2[j * mx + i] = min(float(W[j0 * nx + i0]), float(W[j1 * nx + i1]))
+	# one soft pass so the doubled ground has no creases
+	var H3 := H2.duplicate()
+	for j in range(1, mz - 1):
+		for i in range(1, mx - 1):
+			var k := j * mx + i
+			H3[k] = (float(H2[k]) * 4 + float(H2[k - 1]) + float(H2[k + 1]) + float(H2[k - mx]) + float(H2[k + mx])) / 8
+	M.h = H3; M.w = W2
+	nx = mx; nz = mz; G = G / 2
+
 # Before anything is built: round off the sharp corners in every road, give each road an even
 # slope along its length, and level the ground under it so snow never pokes up through the tar.
 func _road_prep() -> void:
@@ -171,8 +194,8 @@ func _road_prep() -> void:
 		r["Y"] = Y
 		for i in n:
 			var gx := int(round((float(P[i][0]) - x0) / G)); var gz := int(round((float(P[i][1]) - z0) / G))
-			for dz in range(-2, 3):
-				for dx in range(-2, 3):
+			for dz in range(-5, 6):
+				for dx in range(-5, 6):
 					var cx := gx + dx; var cz := gz + dz
 					if cx < 0 or cz < 0 or cx >= nx or cz >= nz:
 						continue
@@ -182,8 +205,9 @@ func _road_prep() -> void:
 						best[key] = [d, Y[i]]
 	for key in best:
 		var d: float = best[key][0]
-		var k: float = clamp((15.0 - d) / 8.0, 0.0, 1.0)
-		H[key] = lerp(float(H[key]), float(best[key][1]) - .22, k)
+		# level out to the road's edge, then ease back into the natural ground over 14 m
+		var k: float = smoothstep(20.0, 6.0, d)
+		H[key] = lerp(float(H[key]), float(best[key][1]) - .2, k)
 
 func _roads() -> void:
 	var tar := StandardMaterial3D.new()
@@ -217,8 +241,8 @@ func _roads() -> void:
 			# ploughed snowbanks either side
 			for e in [-1.0, 1.0]:
 				var a := Vector3(p.x + s.x * (w - .1) * e, y - .05, p.y + s.y * (w - .1) * e)
-				var b := Vector3(p.x + s.x * (w + .9) * e, y + (.55 if i > 2 and i < P.size() - 3 else -.05), p.y + s.y * (w + .9) * e)
-				var c := Vector3(p.x + s.x * (w + 2.4) * e, hgt(p.x + s.x * (w + 2.4) * e, p.y + s.y * (w + 2.4) * e) - .05, p.y + s.y * (w + 2.4) * e)
+				var b := Vector3(p.x + s.x * (w + .7) * e, y + (.1 if i > 2 and i < P.size() - 3 else -.05), p.y + s.y * (w + .7) * e)
+				var c := Vector3(p.x + s.x * (w + 1.8) * e, hgt(p.x + s.x * (w + 1.8) * e, p.y + s.y * (w + 1.8) * e) - .05, p.y + s.y * (w + 1.8) * e)
 				sb.add_vertex(a); sb.add_vertex(b); sb.add_vertex(c)
 			if i > 0:
 				for e in 2:
@@ -453,6 +477,11 @@ func _downtown() -> void:
 	_building("blue", mk.bakery[0], mk.bakery[1], E, 7.0, "APPLE VALLEY BAKERY")
 	_building("brick", mk.townoff[0], mk.townoff[1], E, 7.5, "MONMOUTH TOWN OFFICE")
 	_building("farm", mk.home.x, mk.home.z, E, 7.6, "")
+	# stand-ins until each of these gets its own model
+	_building("brick", mk.cumston[0], mk.cumston[1], E, 12.0, "CUMSTON HALL")
+	_building("subu", mk.kwik.x, mk.kwik.z, W, 5.0, "KWIK SHOP")
+	_building("brick", M.sites.academy.x, M.sites.academy.z, W, 9.0, "MONMOUTH ACADEMY")
+	_building("brick", M.sites.north.x, M.sites.north.z, 0.0, 15.0, "TEX TECH")
 
 # ---------- parked cars ----------
 const CAR := [["fh80", 5.0, PI, "Bodycolor"], ["pick80", 5.0, PI / 2, ""], ["shvan", 5.3, PI, "Body"], ["fh80", 5.0, PI, "Bodycolor"]]
@@ -955,7 +984,7 @@ func _hud() -> void:
 	bar.add_theme_constant_override("separation", 10)
 	layer.add_child(bar)
 	_chart(layer)
-	speech.text = "Leone's. A hot dog going cold in front of you. You don't know how you got here.\nWASD walk   Shift run   E talk   M map   F flashlight"
+	speech.text = "Leone's. A hot dog going cold in front of you. You don't know how you got here.\nWASD walk   Shift run   E talk   M map   F flashlight   Q eat   G next gun"
 
 # ---------- map screen (M) ----------
 const RNAME := ["ROUTE 202", "MAIN ST", "BLAISDELL RD", "BERRY RD", "MAPLE ST", "SANBORN RD", "ANNABESSACOOK RD", "N MAIN ST", "WILSON POND RD", "BEACH RD", "ACADEMY RD", "PLEASANT ST", "WAUGAN RD", "BLUE RD", "THOMPSON DR", "WELCH AVE", "GRAY MILL RD", "BACK ST", "NORRIS HILL RD"]
@@ -1098,7 +1127,7 @@ func _draw_chart() -> void:
 # ---------- Townies and fights ----------
 var foes: Array = []      # {body, ap, hp, name}
 var hp := 100.0
-var bag := {"rounds": 8, "shells": 0, "bottles": 2}
+var bag := {"rounds": 8, "shells": 0, "bottles": 2, "food": 2}
 var en := 30.0            # energy for heavy hits, up to 60
 var quick := true         # one quick action (shove, bottle) a turn
 var guns: Array = ["pistol"]
@@ -1224,6 +1253,7 @@ func _townies() -> void:
 		guns.append("saw")
 		bag.shells += 6)
 	_pickup(float(mk.kwik.x) + 5, float(mk.kwik.z) + 4, "empty bottles", "Three empties from the returnables bin. Good for throwing.", func(): bag.bottles += 3)
+	_pickup(float(mk.kwik.x) + 7, float(mk.kwik.z) + 1, "Italian sandwiches", "Three Italians in wax paper, still good in this cold.", func(): bag.food += 3)
 	_pickup(float(mk.police[0]) + 8, float(mk.police[1]) - 3, "box of cartridges", "Twelve rounds, left on the station step.", func(): bag.rounds += 12)
 	torch = SpotLight3D.new()
 	torch.position = Vector3(0, 1.35, .3)
@@ -1240,7 +1270,7 @@ func _wait(t: float) -> void:
 
 func _status() -> String:
 	var g: Dictionary = GUNS[guns[gun]]
-	return "Health %d      %s  %d      Bottles %d" % [int(max(hp, 0)), g.n, bag[g.ammo], bag.bottles]
+	return "Health %d      %s  %d      Bottles %d      Food %d (Q)" % [int(max(hp, 0)), g.n, bag[g.ammo], bag.bottles, bag.food]
 
 # true while a fight is on; walking is frozen and the camera goes to the side
 func _fights(dt: float) -> bool:
@@ -1676,8 +1706,15 @@ func _unhandled_input(e: InputEvent) -> void:
 				_show()
 	elif e is InputEventKey and e.pressed and not e.echo and e.physical_keycode == KEY_F:
 		torch.visible = not torch.visible
-	elif e is InputEventKey and e.pressed and not e.echo and e.physical_keycode == KEY_Q:
+	elif e is InputEventKey and e.pressed and not e.echo and e.physical_keycode == KEY_G:
 		gun = (gun + 1) % guns.size()
+	elif e is InputEventKey and e.pressed and not e.echo and e.physical_keycode == KEY_Q:
+		if bag.food > 0 and hp < 100:
+			bag.food -= 1
+			hp = min(100.0, hp + 30)
+			speech.text = "A cold hot dog out of your coat pocket. It helps."
+		else:
+			speech.text = "Nothing left to eat." if bag.food < 1 else "You're not hungry."
 	elif e is InputEventKey and e.pressed and not e.echo and e.physical_keycode == KEY_M:
 		chart.visible = not chart.visible
 		chart.queue_redraw()

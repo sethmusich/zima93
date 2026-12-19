@@ -1,11 +1,11 @@
 # Zima 93
 
-A 3D psychological horror RPG and sandbox set in a small, fog-bound Moscow and the country around it, December 1993.
+A 3D psychological horror RPG and sandbox set in Monmouth, Maine, the lakes and back roads around it, December 1993.
 
 ## Play
 
 Made for desktop. Double-click `index.html`. It runs in Chrome, Edge, Firefox or Safari and works offline.
-You are a cab driver and a veteran of the Soviet war in Afghanistan. You start at a table in a diner in Ustye, a fishing village outside the city, with your cab parked at the door. It is a sandbox for now: no missions, everything open. Progress saves by itself in that browser.
+You come to in a booth at Leone’s on Main Street, halfway through a hot dog, with no idea who you are or how you got there. It is a sandbox for now: no missions, everything open. Progress saves by itself in that browser.
 
 There is also a desktop version, see below.
 
@@ -24,9 +24,9 @@ There is also a desktop version, see below.
 
 The cold ones notice you from further away when your flashlight is on. Gamepads work too.
 
-## The country
+## The town
 
-The city sits in a country of about 2 by 2 km: hills, forest, a frozen river, five towns and six smaller places. Roads leave the city to the north, west and east, and a track crosses the ice to the south. A ring road joins the towns.
+Monmouth, about 2.3 by 2 km of it: Monmouth Center on Main Street (Cumston Hall, the Kwik Shop, the fire and police stations, Leone’s, the general store and the thrift shop), the Academy and the fairgrounds across from it, North Monmouth and the Tex Tech mill on Route 202, East Monmouth, and the frozen ponds: Cochnewagon, Wilson Pond and Annabessacook. You can walk out on the ice. Route 202 runs across the north; Main Street, Academy Road, Blaisdell, Berry, Maple, Sanborn, Old Lewiston Road, Wilson Pond Road and Beach Road join it all up.
 
 On the map (M), scroll to zoom, drag to move and click to set a marker. Hollow squares are towns you have not reached yet.
 
@@ -38,7 +38,7 @@ Fights are turn-based and happen where you stand. Each turn you can walk, take o
 - Walking away from someone next to you costs you a hit. Shove them first.
 - The boxes at the top show everyone in turn order, with the current one lit up. Click an enemy's box to act on them.
 - Health comes back slowly by itself outside fights, in about two minutes from empty. Sitting down or eating is faster.
-- Guns: get into any car once and you find a Makarov with 12 rounds. The clothes stall sells a TT, a sawn-off shotgun and ammunition. Shooting wakes up everyone in the fight.
+- Guns: get into any car once and you find a Makarov with 12 rounds. The thrift shop sells a TT, a sawn-off shotgun and ammunition. Shooting wakes up everyone in the fight.
 - People who are held, winding up or off balance do not turn round: get behind them.
 
 The picture is clean and full resolution by default. The old PS2 look (low resolution, ghosting, dithering) is still under Settings, with scanlines and film grain as separate switches. Both live at the end of `js/17-view.js`. Surface materials are the `M` list near the top of `js/03-district.js`.
@@ -67,13 +67,13 @@ The app appears in `desktop/out`. Only the version for Macs with Apple chips has
 ## Where to change things
 
 - Story: `js/12-story.js` is empty and ready for a new one. The notes at the top say how to add steps, conversations and scenes
-- Where a new game starts: `opening` in `js/19-main.js`. The place of the diner and the cab is `DINER` in `js/04-city.js`, its outside is in the `fish` list in `js/22-country.js`
+- Where a new game starts: `opening` in `js/19-main.js`. Leone’s is `LEONES` in `js/04-city.js`, its inside is the `diner` room at the end of the same file
 - Things to pick up, clothes, armour, street talk, doors, loot, settings: `js/18-sandbox.js`
-- The country: town positions (`SITES`), roads (`ROADL`), the river and the hills are in `js/02-land.js`. What stands in each town is the `PLACE` list in `js/22-country.js`, with the trees, country traffic and enemies
+- The country: town positions (`SITES`), roads (`ROADL`), the lakes and the hills are in `js/02-land.js`. What stands in town is in `js/04-city.js` (the `TOWN` list); `js/22-country.js` builds it tile by tile, with the trees, traffic and enemies
 - The map: `js/17-map.js`
 - People: bodies and animation are in `js/06-people.js`, winter hats, scarves, gloves and the three coat cuts (wool, quilted, sheepskin) in `js/06-wear.js`. What each person on the street looks like is the `LOOKS` table in `js/18-sandbox.js`
-- Cars, traffic and taxi work: `js/16-cars.js`
-- City layout and interiors: `js/04-city.js`, and the home yard in `js/03-district.js`
+- Cars and traffic: `js/16-cars.js`
+- Town buildings and interiors: `js/04-city.js`
 - Buildings: the kit of windows, balconies, doors, cornices, roofs and fences is `js/02-build.js`
 - Props: `scanAt('drum', x, z, turn, scale, height)` places a scanned model, `scanM('drum')` makes one that can move. The names are in the list in `tools/props.mjs`; add a Poly Haven model there and run it again to get more
 - Fights: rules and balance in `js/20-rules.js`, what you see in `js/21-battle.js`. `node tools/fights.js` plays thousands of fights to check the balance

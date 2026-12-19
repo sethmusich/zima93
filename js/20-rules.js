@@ -90,7 +90,7 @@ const makeBattle=({me,foes,grid,rand=Math.random,ambush=false})=>{
     if(rand()<p){const c=rand()<me.crit;e.crit=c;e.d=Math.round(d*(.9+rand()*.2)*(c?FR.crit:1));if(t.kind!='boss')t.wind=false;hurt(t,e.d,e)}else e.miss=true;
     if(g.spread)for(const f of live()){if(f==t||E.over||Math.hypot(f.x-t.x,f.z-t.z)>g.spread)continue;const q={t:'bump',b:f,d:Math.round(d*.5)};hurt(f,q.d,q);ev.push(q)}
     /* everybody hears it */for(const f of live())f.lost=false;return ev};
-  E.dog=t=>{if(!me.dog)return'You have no dog';if(!me.qk)return'You have used your quick action';if(me.dogCd)return'Sharik needs to catch his breath';me.qk=0;me.dogCd=FR.dogRest;const e={t:'dog',b:t,d:4+me.lv};t.lost=false;if(t.kind!='boss'){t.held=true;t.wind=false}hurt(t,e.d,e);E.rev++;return[e]};
+  E.dog=t=>{if(!me.dog)return'You have no dog';if(!me.qk)return'You have used your quick action';if(me.dogCd)return'Buster needs to catch his breath';me.qk=0;me.dogCd=FR.dogRest;const e={t:'dog',b:t,d:4+me.lv};t.lost=false;if(t.kind!='boss'){t.held=true;t.wind=false}hurt(t,e.d,e);E.rev++;return[e]};
   E.quick=()=>{if(!me.qk)return false;me.qk=0;return true};
 
   /* ---- what they do ---- */

@@ -8,6 +8,6 @@ const OBJ=[];
 const setQ=q=>{G.q=q;const t=OBJ[q];if(t)toast('',t[0]);hudU();save()};
 const give=(t,s)=>{toast(t,s);sfx('coin')};
 /* everything E can do, wherever it is; other files add to this */
-const ACT=[{o:N.seller,t:'Buy from the kiosk',f:()=>shop()},
- {o:dog,t:'Feed the dog a pirozhok',ok:()=>!G.dog,f(){if(!G.pie){toast('','You have no pirozhki.',1.5);return}G.pie--;G.dog=1;sfx('bark');nerve(20);toast('Sharik follows you','He growls at things before you see them.');save()}}];
+const ACT=[{o:N.seller,t:'Buy something at the Kwik Shop',f:()=>shop()},
+ {o:dog,t:'Feed the dog a hot dog',ok:()=>!G.dog,f(){if(!G.pie){toast('','You have no hot dogs.',1.5);return}G.pie--;G.dog=1;sfx('bark');nerve(20);toast('Buster follows you','He growls at things before you see them.');save()}}];
 let cur=null,other=0,ow=0,redW=0,ghostT=20,hbT=0;

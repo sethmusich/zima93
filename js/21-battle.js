@@ -1,7 +1,7 @@
 /* ---------- fights on screen ----------
    js/20-rules.js decides what happens; this file plays it out in the street: camera, animation, mouse and buttons. */
 let bt=null,graceT=0;
-const FNAME={gop:'Cold one',bat:'Bat',boss:'The big one'},FDMG={gop:7,bat:11,boss:32};
+const FNAME={gop:'Townie',bat:'Bat',boss:'The big one'},FDMG={gop:7,bat:11,boss:32};
 const ACTN=[['attack','Attack','act'],['shoot','Shoot','act'],['heavy','Heavy swing','act',FR.heavyCost],['hurl','Throw','act',FR.hurlCost],['guard','Guard','act'],['run','Run','act'],['shove','Shove','qk'],['bottle','Bottle','qk'],['item','Item','qk'],['dog','Buster','qk']];
 /* the buttons you have right now; their place in the list is their key */
 const acts_=()=>ACTN.filter(a=>a[0]!='shoot'||G.gear.gun);
@@ -86,7 +86,7 @@ const PLAY={
  aim(e,t){if(!e.on){e.on=1;const c=e.a.c;c.st='wind';c.k=0;c.dur=.85;tell(e.a,'!','#ff7a7a');sfx('siren');if(!bt.told){bt.told=1;toast('','Get off the red line. Leave him a wall to hit.',3)}}return t>1},
  charge(e,t){const c=e.a.c,p=e.p,L=pathLen(p),v=11,l=Math.min(L,t*v);if(!e.s){e.s=1;e.px=[P.x,P.z];strip.visible=false}c.st='charge';c.sp=l<L?9:0;[c.x,c.z]=L?along(p,l):p[0];if(L)c.ry=Math.atan2(p[1][0]-p[0][0],p[1][1]-p[0][1]);
   if(e.struck&&!e.on&&(hyp(c.x-e.px[0],c.z-e.px[1])<1.4||l>=L)){e.on=1;e.ht=t;land(e.b,e.d,{big:1})}if(e.to&&e.on)slideC(P,[e.px,e.to],(t-e.ht)/.3);if(l>=L&&!e.end){e.end=t;c.sp=0;if(e.wall){shake=.5;sfx('big');burst(c.x,1.4,c.z,12,'#fff',7)}if(e.stun){c.st='stun';c.k=0;c.dur=99;toast('','His fire gutters. Now.',1.8)}else c.st='idle'}return e.end&&t>e.end+.7},
- call(e,t){if(!e.on){e.on=1;toast('','Something answers him out of the fog.',1.8);e.fresh.forEach((u,i)=>{const f=foe('gop',u.x,u.z,'boss',{ag:1});u.c=f;u.name='Cold one '+(i+1);f.b0.visible=f.b1.visible=true;burst(f.x,1,f.z,8,'#dfe8ea',4)});bt.ui=''}return t>1},
+ call(e,t){if(!e.on){e.on=1;toast('','Something answers him out of the fog.',1.8);e.fresh.forEach((u,i)=>{const f=foe('gop',u.x,u.z,'boss',{ag:1});u.c=f;u.name='Townie '+(i+1);f.b0.visible=f.b1.visible=true;burst(f.x,1,f.z,8,'#dfe8ea',4)});bt.ui=''}return t>1},
  gone(e,t){if(!e.on){e.on=1;e.a.c.gone=1;burst(e.a.c.x,1,e.a.c.z,10,'#dfe8ea',4)}return t>.4}};
 
 const battleStep=dt=>{const b=bt,E=b.E;b.age+=dt;fightT=3;P.k+=dt;P.lk=0;P.aim=P.ry;P.fight=1;hT+=dt;

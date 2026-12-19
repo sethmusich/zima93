@@ -33,6 +33,7 @@ func _ready() -> void:
 	M = JSON.parse_string(FileAccess.get_file_as_string("res://data/map.json"))
 	nx = int(M.nx); nz = int(M.nz); G = float(M.G); x0 = float(M.bounds[0]); z0 = float(M.bounds[2])
 	_sky()
+	_road_prep()
 	_ground()
 	_roads()
 	_houses()
@@ -52,7 +53,9 @@ func _ready() -> void:
 	get_window().size_changed.connect(_fit_screen)
 	_fit_screen()
 	var a := OS.get_cmdline_user_args()
-	if a.size() > 1 and a[0] == "fight":
+	if a.size() > 1 and a[0] == "top":
+		_top(a[1])
+	elif a.size() > 1 and a[0] == "fight":
 		_fighttest(a[1])
 	elif a.size() > 1 and a[0] == "shot":
 		_shoot(a[1])
@@ -132,6 +135,56 @@ func _ground() -> void:
 	add_child(sb)
 
 # ---------- roads ----------
+# Before anything is built: round off the sharp corners in every road, give each road an even
+# slope along its length, and level the ground under it so snow never pokes up through the tar.
+func _road_prep() -> void:
+	var H: Array = M.h
+	var best := {}   # grid corner -> [distance, road height]
+	for r in M.roads:
+		var P: Array = r.P
+		var n := P.size()
+		var pin := {}
+		for o in M.roads:
+			if o == r:
+				continue
+			for e in [o.P[0], o.P[o.P.size() - 1]]:
+				var bi := -1; var bd := 5.0
+				for i in n:
+					var dd := Vector2(float(P[i][0]) - float(e[0]), float(P[i][1]) - float(e[1])).length()
+					if dd < bd:
+						bd = dd; bi = i
+				if bi >= 0:
+					pin[bi] = true
+		for pass_no in 6:
+			var Q := P.duplicate(true)
+			for i in range(1, n - 1):
+				if pin.has(i):
+					continue
+				P[i] = [(float(Q[i - 1][0]) + 2 * float(Q[i][0]) + float(Q[i + 1][0])) / 4, (float(Q[i - 1][1]) + 2 * float(Q[i][1]) + float(Q[i + 1][1])) / 4]
+		var Y := []
+		for q in P:
+			Y.append(hgt(q[0], q[1]))
+		for pass_no in 10:
+			var Z := Y.duplicate()
+			for i in range(1, n - 1):
+				Y[i] = (Z[i - 1] + 2 * Z[i] + Z[i + 1]) / 4
+		r["Y"] = Y
+		for i in n:
+			var gx := int(round((float(P[i][0]) - x0) / G)); var gz := int(round((float(P[i][1]) - z0) / G))
+			for dz in range(-2, 3):
+				for dx in range(-2, 3):
+					var cx := gx + dx; var cz := gz + dz
+					if cx < 0 or cz < 0 or cx >= nx or cz >= nz:
+						continue
+					var d := Vector2(x0 + cx * G - float(P[i][0]), z0 + cz * G - float(P[i][1])).length()
+					var key := cz * nx + cx
+					if not best.has(key) or d < best[key][0]:
+						best[key] = [d, Y[i]]
+	for key in best:
+		var d: float = best[key][0]
+		var k: float = clamp((15.0 - d) / 8.0, 0.0, 1.0)
+		H[key] = lerp(float(H[key]), float(best[key][1]) - .22, k)
+
 func _roads() -> void:
 	var tar := StandardMaterial3D.new()
 	tar.albedo_color = Color(.09, .09, .1)
@@ -154,7 +207,7 @@ func _roads() -> void:
 			var o := Vector2(P[max(i - 1, 0)][0], P[max(i - 1, 0)][1])
 			var d := (q - o).normalized()
 			var s := Vector2(-d.y, d.x)
-			var y := hgt(p.x, p.y) + .09
+			var y: float = r.Y[i]
 			st.set_normal(Vector3.UP); st.add_vertex(Vector3(p.x + s.x * w, y, p.y + s.y * w))
 			st.set_normal(Vector3.UP); st.add_vertex(Vector3(p.x - s.x * w, y, p.y - s.y * w))
 			if i > 0:
@@ -164,7 +217,7 @@ func _roads() -> void:
 			# ploughed snowbanks either side
 			for e in [-1.0, 1.0]:
 				var a := Vector3(p.x + s.x * (w - .1) * e, y - .05, p.y + s.y * (w - .1) * e)
-				var b := Vector3(p.x + s.x * (w + .9) * e, y + .55, p.y + s.y * (w + .9) * e)
+				var b := Vector3(p.x + s.x * (w + .9) * e, y + (.55 if i > 2 and i < P.size() - 3 else -.05), p.y + s.y * (w + .9) * e)
 				var c := Vector3(p.x + s.x * (w + 2.4) * e, hgt(p.x + s.x * (w + 2.4) * e, p.y + s.y * (w + 2.4) * e) - .05, p.y + s.y * (w + 2.4) * e)
 				sb.add_vertex(a); sb.add_vertex(b); sb.add_vertex(c)
 			if i > 0:
@@ -181,6 +234,7 @@ func _roads() -> void:
 		mi.mesh = st.commit()
 		mi.material_override = tar
 		add_child(mi)
+		mi.create_trimesh_collision()
 		sb.generate_normals()
 		var bi := MeshInstance3D.new()
 		bi.mesh = sb.commit()
@@ -281,6 +335,22 @@ func _diner() -> void:
 			m.material_override = snow
 		var box: AABB = m.global_transform * m.get_aabb()
 		var c := box.get_center()
+		if n.begins_with("Sing_DINER"):
+			# the model's neon says DINER; ours says LEONE'S
+			m.visible = false
+			if n.ends_with("Emissor_01_0"):
+				var t := Label3D.new()
+				t.text = "LEONE'S"
+				t.font_size = 150
+				t.pixel_size = .0085
+				t.modulate = Color(1, .2, .14)
+				t.outline_size = 10
+				t.outline_modulate = Color(.45, .03, .02)
+				t.position = c + Vector3(.15, 0, 0)
+				t.rotation.y = PI / 2
+				add_child(t)
+				_lamp(c + Vector3(.8, 0, 0), Color(1, .2, .12), 1.6, 10.0, false)
+			continue
 		if n.begins_with("Lights") and n.contains("Emissor"):
 			_glow(m, Color(1, .78, .5), 2.2)
 			_lamp(c + Vector3(0, -.25, 0), Color(1, .74, .46), .85, 6.0, true)
@@ -765,7 +835,146 @@ func _hud() -> void:
 	bar.alignment = BoxContainer.ALIGNMENT_CENTER
 	bar.add_theme_constant_override("separation", 10)
 	layer.add_child(bar)
-	speech.text = "Leone's. A hot dog going cold in front of you. You don't know how you got here."
+	_chart(layer)
+	speech.text = "Leone's. A hot dog going cold in front of you. You don't know how you got here.\nWASD walk   Shift run   E talk   M map"
+
+# ---------- map screen (M) ----------
+const RNAME := ["ROUTE 202", "MAIN ST", "BLAISDELL RD", "BERRY RD", "MAPLE ST", "SANBORN RD", "ANNABESSACOOK RD", "N MAIN ST", "WILSON POND RD", "BEACH RD", "ACADEMY RD", "PLEASANT ST", "WAUGAN RD", "BLUE RD", "THOMPSON DR", "WELCH AVE", "GRAY MILL RD", "BACK ST", "NORRIS HILL RD"]
+var chart: Control
+
+func _chart(layer: Node) -> void:
+	chart = Control.new()
+	chart.set_anchors_preset(Control.PRESET_FULL_RECT)
+	chart.visible = false
+	chart.draw.connect(_draw_chart)
+	layer.add_child(chart)
+
+var zoomed := true
+var used: Array = []   # label boxes already on the map, so names never sit on top of each other
+
+func _name(f: Font, p: Vector2, txt: String, px: int, col: Color, must: bool) -> void:
+	var w := f.get_string_size(txt, HORIZONTAL_ALIGNMENT_LEFT, -1, px).x
+	var h := px + 2.0
+	var area: Rect2 = chart.get_meta("area")
+	for off in [Vector2(5, -h / 2), Vector2(-w - 5, -h / 2), Vector2(-w / 2, -h - 4), Vector2(-w / 2, 5), Vector2(5, -h - 2), Vector2(-w - 5, 4)]:
+		var box := Rect2(p + off, Vector2(w, h))
+		if not area.encloses(box):
+			continue
+		var clash := false
+		for u in used:
+			if u.intersects(box.grow(1)):
+				clash = true
+				break
+		if clash:
+			continue
+		used.append(box)
+		chart.draw_string(f, box.position + Vector2(0, px - 1), txt, HORIZONTAL_ALIGNMENT_LEFT, -1, px, col)
+		return
+	if must:
+		chart.draw_string(f, p + Vector2(5, 3), txt, HORIZONTAL_ALIGNMENT_LEFT, -1, px, col)
+
+func _draw_chart() -> void:
+	var sz := chart.size
+	var bx0 := float(M.bounds[0]); var bx1 := float(M.bounds[1]); var bz0 := float(M.bounds[2]); var bz1 := float(M.bounds[3])
+	var k: float = min((sz.x - 20) / (bx1 - bx0), (sz.y - 34) / (bz1 - bz0))
+	var mid := Vector2((bx0 + bx1) / 2, (bz0 + bz1) / 2)
+	if zoomed:
+		k *= 3.2
+		var half := Vector2(sz.x - 20, sz.y - 34) / 2 / k
+		mid = Vector2(clamp(player.position.x, bx0 + half.x, max(bx0 + half.x, bx1 - half.x)), clamp(player.position.z, bz0 + half.y, bz1 - half.y))
+	var o := Vector2(sz.x / 2, (sz.y - 14) / 2) - mid * k
+	var at := func(x: float, z: float) -> Vector2: return o + Vector2(x, z) * k
+	var p0: Vector2 = at.call(bx0, bz0)
+	var p1: Vector2 = at.call(bx1, bz1)
+	var area := Rect2(p0, p1 - p0).intersection(Rect2(10, 10, sz.x - 20, sz.y - 34))
+	chart.set_meta("area", area)
+	used = []
+	chart.draw_rect(Rect2(Vector2.ZERO, sz), Color(.03, .04, .06, .95))
+	chart.draw_rect(area, Color(.8, .82, .84))
+	var W: Array = M.w
+	for j in nz:
+		for i in nx:
+			if float(W[j * nx + i]) < -1:
+				var cell := Rect2(at.call(x0 + (i - .5) * G, z0 + (j - .5) * G), Vector2(G, G) * k + Vector2.ONE).intersection(area)
+				if cell.size.x > 0 and cell.size.y > 0:
+					chart.draw_rect(cell, Color(.58, .7, .82))
+	# everything below is cut off at the edge of the map
+	RenderingServer.canvas_item_set_clip(chart.get_canvas_item(), true)
+	RenderingServer.canvas_item_set_custom_rect(chart.get_canvas_item(), true, area)
+	var pts := PackedVector2Array()
+	for q in M.rail:
+		pts.append(at.call(q[0], q[1]))
+	chart.draw_polyline(pts, Color(.4, .3, .25), 1.0)
+	for r in M.roads:
+		pts = PackedVector2Array()
+		for q in r.P:
+			pts.append(at.call(q[0], q[1]))
+		var wd: float = max(2.0, float(r.w) * k)
+		chart.draw_polyline(pts, Color(.22, .22, .25), wd)
+		chart.draw_circle(pts[0], wd / 2, Color(.22, .22, .25))
+		chart.draw_circle(pts[pts.size() - 1], wd / 2, Color(.22, .22, .25))
+	for h in M.houses:
+		var hs: float = max(2.0, 7.0 * k)
+		chart.draw_rect(Rect2(at.call(h[1], h[2]) - Vector2(hs, hs) / 2, Vector2(hs, hs)), Color(.5, .36, .3))
+	var f := ThemeDB.fallback_font
+	var me2: Vector2 = at.call(player.position.x, player.position.z)
+	used.append(Rect2(me2 - Vector2(7, 7), Vector2(14, 14)))
+	var mk: Dictionary = M.marks
+	var names := {"leones": "Leone's", "cumston": "Cumston Hall", "police": "Police", "fire": "Fire Station", "store": "General Store", "bakery": "Bakery", "townoff": "Town Office", "kwik": "Kwik Shop", "home": "264 Academy Rd", "dump": "Town Dump"}
+	for key in names:
+		var v = mk[key]
+		var p: Vector2 = at.call(v[0], v[1]) if v is Array else at.call(v.x, v.z)
+		chart.draw_circle(p, 2.5, Color(.75, .15, .1))
+		used.append(Rect2(p - Vector2(3, 3), Vector2(6, 6)))
+	for key in names:
+		var v = mk[key]
+		var p: Vector2 = at.call(v[0], v[1]) if v is Array else at.call(v.x, v.z)
+		_name(f, p, names[key], 10, Color(.08, .08, .1), zoomed)
+	for key in M.sites:
+		if key in ["center", "dump"]:
+			continue
+		var st: Dictionary = M.sites[key]
+		var nm2: String = {"north": "Tex Tech mill", "fair": "Fairgrounds", "launch": "Boat launch", "cemetery": "Cemetery", "east": "East Monmouth"}.get(key, st.n)
+		var sp: Vector2 = at.call(st.x, st.z)
+		chart.draw_circle(sp, 2.0, Color(.2, .35, .3))
+		_name(f, sp, nm2, 9, Color(.1, .25, .18), false)
+	_name(f, at.call(-880, 560), "Cochnewagon Lake", 9, Color(.2, .3, .45), false)
+	for r in M.roads:
+		# street name on a straight stretch near the middle, right way up, only if there is room
+		var P: Array = r.P
+		var nm: String = RNAME[int(r.i)]
+		var tw := f.get_string_size(nm, HORIZONTAL_ALIGNMENT_LEFT, -1, 8).x
+		for tryat in [.5, .3, .7, .15, .85]:
+			var c := int(P.size() * tryat)
+			var lo: int = max(0, c - 4); var hi: int = min(P.size() - 1, c + 4)
+			var a: Vector2 = at.call(P[lo][0], P[lo][1])
+			var b: Vector2 = at.call(P[hi][0], P[hi][1])
+			var ang := (b - a).angle()
+			if absf(ang) > PI / 2:
+				ang += PI
+			var cp := (a + b) / 2
+			var box := Rect2(cp - Vector2(tw, tw) / 2, Vector2(tw, tw)).grow(-tw * .18)
+			if not area.encloses(box):
+				continue
+			var clash := false
+			for u in used:
+				if u.intersects(box):
+					clash = true
+					break
+			if clash:
+				continue
+			used.append(box)
+			chart.draw_set_transform(cp, ang)
+			chart.draw_string(f, Vector2(-tw / 2, -max(3.0, float(r.w) * k / 2 + 2)), nm, HORIZONTAL_ALIGNMENT_LEFT, -1, 8, Color(.2, .22, .3))
+			chart.draw_set_transform(Vector2.ZERO, 0)
+			break
+	for t in foes:
+		if t.hp > 0 and t.body.position.distance_to(player.position) < 60:
+			chart.draw_circle(at.call(t.body.position.x, t.body.position.z), 2.0, Color(.1, .3, .6))
+	var d := Vector2(sin(facing), cos(facing))
+	chart.draw_colored_polygon(PackedVector2Array([me2 + d * 7, me2 + d.rotated(2.5) * 5, me2 + d.rotated(-2.5) * 5]), Color(1, .75, .1))
+	RenderingServer.canvas_item_set_clip(chart.get_canvas_item(), false)
+	chart.draw_string(f, Vector2(12, sz.y - 6), "M  close        Z  zoom %s        north is up" % ("out" if zoomed else "in"), HORIZONTAL_ALIGNMENT_LEFT, -1, 11, Color(.8, .8, .8))
 
 # ---------- Townies and fights ----------
 var foes: Array = []      # {body, ap, hp, name}
@@ -1026,6 +1235,18 @@ func _fighttest(dir: String) -> void:
 		await get_tree().process_frame
 	await RenderingServer.frame_post_draw
 	get_viewport().get_texture().get_image().save_jpg(dir + "/start.jpg", .88)
+	chart.visible = true
+	chart.queue_redraw()
+	await _wait(.3)
+	await RenderingServer.frame_post_draw
+	get_viewport().get_texture().get_image().save_jpg(dir + "/map.jpg", .9)
+	zoomed = true
+	chart.queue_redraw()
+	await _wait(.3)
+	await RenderingServer.frame_post_draw
+	get_viewport().get_texture().get_image().save_jpg(dir + "/map_zoom.jpg", .9)
+	zoomed = false
+	chart.visible = false
 	var p: Vector3 = foes[0].body.position + Vector3(-1, .3, 5)
 	player.position = p
 	await _wait(1.5)
@@ -1122,6 +1343,12 @@ func _unhandled_input(e: InputEvent) -> void:
 				aim = (aim + step) % fight.size()
 				while fight[aim].hp <= 0:
 					aim = (aim + step) % fight.size()
+	elif e is InputEventKey and e.pressed and not e.echo and e.physical_keycode == KEY_M:
+		chart.visible = not chart.visible
+		chart.queue_redraw()
+	elif e is InputEventKey and e.pressed and not e.echo and e.physical_keycode == KEY_Z and chart.visible:
+		zoomed = not zoomed
+		chart.queue_redraw()
 	elif e is InputEventKey and e.pressed and e.keycode == KEY_ESCAPE:
 		Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 	elif e is InputEventMouseButton and e.pressed:
@@ -1132,6 +1359,8 @@ func _physics_process(dt: float) -> void:
 		return
 	if _fights(dt):
 		return
+	if chart.visible:
+		chart.queue_redraw()
 	var v := Vector3.ZERO
 	if Input.is_physical_key_pressed(KEY_W): v.z -= 1
 	if Input.is_physical_key_pressed(KEY_S): v.z += 1
@@ -1169,6 +1398,9 @@ func _shoot(dir: String) -> void:
 		["fire", Vector3(lx + 22, 1.8, lz - 40), Vector3(lx + 2, 2.5, lz - 57)],
 		["houses", Vector3(-690, 3, 250), Vector3(-704, 2, 215)],
 		["high", Vector3(lx + 60, 45, lz + 60), Vector3(lx, 0, lz - 20)],
+		["road_n", Vector3(lx + 15, 2.2, lz - 60), Vector3(lx + 30, 0, lz - 130)],
+		["road_s", Vector3(lx + 13, 2.2, lz + 40), Vector3(lx + 6, 0, lz + 110)],
+		["road_side", Vector3(-700, 2.2, 232), Vector3(-670, 0, 300)],
 		["you", Vector3(lx + 20.5, 1.5, lz + 8.5), Vector3(lx + 17, 1.1, lz + 6)],
 		["chief", Vector3(lx + 17, 1.6, lz - 24), Vector3(float(M.marks.police[0]) + 10.5, 1.2, float(M.marks.police[1]) + 2)],
 		["shops", Vector3(lx + 14, 1.7, lz + 30), Vector3(float(M.marks.townoff[0]), 3, float(M.marks.townoff[1]))],
@@ -1185,6 +1417,32 @@ func _shoot(dir: String) -> void:
 			await get_tree().process_frame
 		await RenderingServer.frame_post_draw
 		get_viewport().get_texture().get_image().save_jpg("%s/%s.jpg" % [dir, s[0]], .88)
+	get_tree().quit()
+
+# straight-down pictures with the fog off, for checking roads: godot --path godot -- top <folder>
+func _top(dir: String) -> void:
+	shooting = true
+	get_window().always_on_top = true
+	get_window().grab_focus()
+	var en: Environment = get_viewport().find_world_3d().environment if get_viewport().find_world_3d().environment else null
+	for w in find_children("*", "WorldEnvironment", true, false):
+		en = w.environment
+	en.fog_enabled = false
+	en.ambient_light_energy = 2.5
+	speech.text = ""
+	flakes.visible = false
+	cam.get_parent().remove_child(cam)
+	add_child(cam)
+	cam.projection = Camera3D.PROJECTION_ORTHOGONAL
+	cam.far = 600
+	for v in [["downtown", -650, 440, 300], ["north", -600, 150, 520], ["east", -330, 380, 520], ["south", -640, 650, 420], ["close", -650, 440, 110]]:
+		cam.size = v[3]
+		cam.global_position = Vector3(v[1], 250, v[2])
+		cam.rotation = Vector3(-PI / 2, 0, 0)
+		for i in 30:
+			await get_tree().process_frame
+		await RenderingServer.frame_post_draw
+		get_viewport().get_texture().get_image().save_jpg("%s/top_%s.jpg" % [dir, v[0]], .9)
 	get_tree().quit()
 
 # speed test: godot --path godot -- bench

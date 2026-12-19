@@ -2,7 +2,7 @@
 const P=person({m:'lyosha',x:LEONES.door.x+1.2,z:LEONES.door.z,ry:PI/2,idle:'idle'});P.hero=1;
 /* The Kwik Shop clerk stands outside his door, smoking. Add characters here; talk(N.name,[['Name','Line']]) makes them speak */
 const N={
- seller:person({m:'marat',x:KWIK.x,z:KWIK.z,ry:KWIK.ry,wear:{hat:['cap','#4a3f3c'],neck:['scarf','#a07a38',1],coat:['#75502f','#cfc0a0',2],gloves:['#3a3430',1]},idle:'nerv'})};
+ seller:person({m:'marat',x:3435.05,z:-.9,ry:PI/2,wear:{hat:['cap','#4a3f3c'],neck:['scarf','#a07a38',1],coat:['#75502f','#cfc0a0',2],gloves:['#3a3430',1]},idle:'nerv'})};
 /* dog */
 const dog=(()=>{const c={x:LEONES.x-2,z:LEONES.z-9,ry:1,sp:0,ph:0,cd:0,g:new T.Group(),r:.25};const r=rig('dog','dog',0);c.g.add(r.G);c.B=r.B;const sh=new T.Mesh(new T.PlaneGeometry(.8,1.3),blobM);sh.rotation.x=-PI/2;sh.position.y=.06;c.g.add(sh);S.add(c.g);return c})();
 const XA=v3(1,0,0);const dogPose=(dt)=>{const B=dog.B,run=cl(dog.sp/6,0,1),A=dog.sp>.2?lp(.38,.75,run):0;dog.amp=lp(dog.amp||0,A,1-Math.exp(-9*dt));dog.g.updateMatrixWorld(true);dog.g.getWorldQuaternion(qd);const inv=qd.clone().invert(),t=(n,a,ax=XA)=>{const o=B[n];if(!o)return;o.quaternion.copy(o.rq);if(!a)return;qc.setFromAxisAngle(ax,a);spin(o,qd.clone().multiply(qc).multiply(inv))},p=dog.ph,a=dog.amp,g=run>.5?.5:PI;

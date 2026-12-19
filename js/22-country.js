@@ -88,7 +88,7 @@ let landT=0,seeT=0;const landStep=dt=>{mapWork(3);/* while you are indoors, the 
 
 /* ---------- cars standing about: parked in town and in driveways, and a few left in the snow ---------- */
 for(const[x,z,ry,c]of PARKED)addCar(['zhig','van','volga'][Math.floor(hash2(Math.round(x),Math.round(z))*3)],x,z,ry,c);
-/* the town's one cruiser, outside the police station */{const[x,z]=onMain(421,-7);addCar('cop',x,z,-PI/2,'#e8e6e0')}
+/* the town's one cruiser, outside the police station */{const[x,z]=onMain(421,-7);addCar('cop',x,z,-PI/2,'#e8e6e0')}/* Chief Annese's own car, an old boxy Swedish sedan, beside it */{const[x,z]=onMain(414.5,-7);addCar('volvo',x,z,-PI/2,'#27364a')}/* two wrecks at the dump */addCar('zhig',DUMP.x-8,DUMP.z+8,.7,'#6a4a3a',{old:1});addCar('zhig',DUMP.x+2,DUMP.z+5,2.4,'#8a8f92',{old:1});
 for(const[k,n,at,o,c,dead]of[['zhig',0,.22,6.3,'#a08a4c',1],['van',0,.7,-6.5,'#8a8f92'],['volga',1,.12,6.4,'#2c2f36',1],['zhig',3,.55,6.4,'#7a2f34'],['van',3,.86,-6.6,'#6f8a5c',1],['zhig',2,.7,6.4,'#d8cfa8'],['volga',6,.6,6.4,'#e0dcd0',1],['zhig',4,.7,-6.4,'#5a7a8c'],['van',5,.6,6.5,'#b8a27a'],['zhig',7,.5,6.4,'#8e2a22'],['volga',8,.7,-6.4,'#3a4a3c',1]]){const r=ROADL[n],i=Math.round(at*(r.P.length-1)),[x,z,a]=perp(r,i,o),q=addCar(k,x,z,a-PI/2+(dead?.5:.06),c,dead?{old:1}:{});if(dead){q.dead=1;q.hp=0}}
 /* a plough truck, left where it stopped */
 {const r=ROADL[0],i=Math.round(.45*(r.P.length-1)),[x,z,a]=perp(r,i,7);addCar('truck',x,z,a-PI/2+.05,'#d8a22a')}

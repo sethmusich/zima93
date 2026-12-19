@@ -17,6 +17,7 @@ const L={
  cop:{src:'fhcop',f:'-x',L:5.05,tris:9000,glass:/GLASS/,drop:/INTERIOR/},
  bus:{src:'sbus2',f:'-z',L:7.4,tris:5000},
  truck:{src:'plow2',f:'-z',L:5.6,tris:9000},
+ volvo:{src:'volvo',f:'-x',L:4.8,tris:5000,flat:1,glass:/Material\.422/,paint:{'Material.428':1}},
  wreck:{src:'rusty',f:'-x',L:5.2,tris:9000,glass:/^trans$/,drop:/Mat_3/,nowheels:1}};
 const G={pm:{src:'python2',L:.29,tris:2600,f:'-x'},tt:{src:'marlin',L:1.0,tris:2600,f:'+x',flat:1,paint:{}},saw:{src:'sawc',L:.52,tris:2400,f:'+x'}};
 const b64=a=>Buffer.from(a.buffer,a.byteOffset,a.byteLength).toString('base64'),r5=x=>+x.toFixed(5);

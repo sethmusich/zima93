@@ -4,7 +4,7 @@
    Rooms you walk into are built far to the east, past INX, where the ground is flat at 0. */
 /* the map is drawn in the real town's proportions and then squeezed: Main Street from Academy Road to Pleasant Street
    (x -760 to -540, z 300 to 560) keeps its size, and the rest is pulled in towards it, North Monmouth hardest */
-const WX=x=>x<-760?-760+(x+760)*.6:x>-540?-540+(x+540)*.5:x,WZ=z=>z>560?560+(z-560)*.55:z>=300?z:z>=100?300+(z-300)*.6:z>=-560?180+(z-100)*.12:101+(z+560)*.45,WP=([x,z])=>[WX(x),WZ(z)];
+const WX=x=>x<-760?-760+(x+760)*.6:x>-150?-345+(x+150)*.32:x>-540?-540+(x+540)*.5:x,WZ=z=>z>560?560+(z-560)*.55:z>=300?z:z>=100?300+(z-300)*.6:z>=-560?180+(z-100)*.12:z>=-700?101+(z+560)*.45:z>=-960?38+(z+700)*.8:-170+(z+960)*.45,WP=([x,z])=>[WX(x),WZ(z)];
 const CS=68,LX0=Math.floor(WX(-1145)),LX1=Math.ceil(WX(1145)),LZ0=Math.floor(WZ(-986)),LZ1=Math.ceil(WZ(988)),INX=2500,ICEY=-1.6;
 const smo=t=>t<=0?0:t>=1?1:t*t*(3-2*t);
 const hash2=(i,j)=>{let n=Math.imul(i,374761393)+Math.imul(j,668265263)|0;n=Math.imul(n^n>>>13,1274126177);return((n^n>>>16)>>>0)/4294967296};
@@ -67,6 +67,8 @@ const ROADL=[
  [6,[[-730,351],[-740,378],[-756,398],[-772,410]]], // 14 Thompson Drive, off Blue Road towards the lake
  [7,[[-667,622],[-635,630],[-600,645],[-565,665],[-535,690]]], // 15 Welch Avenue, east off Main below Maple Street
  [7,[[-505,534],[-503,580],[-500,625],[-498,666]]], // 16 Gray Mill Road, from Pleasant Street down to Maple Street
+ [7,[[-410,-785],[-438,-771],[-470,-763],[-503,-760]]], // 17 Back Street, North Monmouth: North Main across to Blaisdell Road
+ [7,[[-327,-707],[-302,-738],[-284,-778],[-272,-830]]], // 18 Norris Hill Road, north off North Main
 ].map(([w,P])=>({w,P:curve(P.map(WP)),H:null}));
 /* a road is smoother than the ground it crosses, but meets towns, the ice and the roads it joins exactly */
 ROADL.forEach((r,n)=>{const L=r.P,pin=L.map(([x,z])=>wetD(x,z)<1||SITEL.some(s=>hyp(x-s.x,z-s.z)<s.r));let H=L.map(([x,z])=>natural(x,z));for(const e of[0,L.length-1]){let b=10;for(const q of ROADL.slice(0,n))q.P.forEach(([x,z],i)=>{const d=hyp(x-L[e][0],z-L[e][1]);if(d<b){b=d;H[e]=q.H[i]}})}pin[0]=pin[L.length-1]=true;for(let k=0;k<420;k++)H=H.map((h,i)=>pin[i]?h:h*.5+(H[i-1]+H[i+1])*.25);r.H=H});

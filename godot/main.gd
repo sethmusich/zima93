@@ -25,6 +25,7 @@ const HOUSE := {
 	"obarn": ["obarn", 8.0, 0.0, ""],
 	"blue": ["blue", 8.6, 0.0, ""],
 	"amer": ["amer", 7.6, -PI / 2, ""],
+	"brick": ["brick", 9.5, -PI / 2, ""],
 }
 var packed := {}
 
@@ -37,15 +38,30 @@ func _ready() -> void:
 	_houses()
 	_diner()
 	_fire_station()
+	_downtown()
+	_cars()
+	_load_anims()
+	_people()
+	_hud()
 	_street_lights()
 	_trees()
 	_snowfall()
 	_player()
+	get_window().size_changed.connect(_fit_screen)
+	_fit_screen()
 	var a := OS.get_cmdline_user_args()
 	if a.size() > 1 and a[0] == "shot":
 		_shoot(a[1])
+	elif a.size() > 0 and a[0] == "bench":
+		_bench()
 	else:
 		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+
+# never draw the 3D picture at more than about 1.4 million pixels; a full Retina screen is stretched up from that
+func _fit_screen() -> void:
+	var px := float(get_window().size.x * get_window().size.y)
+	get_viewport().scaling_3d_mode = Viewport.SCALING_3D_MODE_FSR
+	get_viewport().scaling_3d_scale = clamp(sqrt(1.4e6 / px), .4, 1.0)
 
 # ---------- ground ----------
 func hgt(x: float, z: float) -> float:
@@ -232,6 +248,9 @@ func _houses() -> void:
 			l.light_color = Color(1, .8, .55)
 			l.light_energy = .9
 			l.omni_range = 9.0
+			l.distance_fade_enabled = true
+			l.distance_fade_begin = 90
+			l.distance_fade_length = 30
 			l.position = Vector3(sin(ry), 0, cos(ry)) * (sz.z * .5 + 1.2) + Vector3(x, hgt(x, z) + 2.4, z)
 			add_child(l)
 
@@ -279,6 +298,10 @@ func _lamp(p: Vector3, col: Color, e: float, r: float, shadow: bool) -> void:
 	l.omni_range = r
 	l.omni_attenuation = 1.4
 	l.shadow_enabled = shadow
+	l.distance_fade_enabled = true
+	l.distance_fade_begin = 70
+	l.distance_fade_length = 20
+	l.distance_fade_shadow = 30
 	add_child(l)
 	l.global_position = p
 
@@ -312,6 +335,102 @@ func _fire_station() -> void:
 		m.create_trimesh_collision()
 	_lamp(holder.position + Vector3(9, 3.4, -4), Color(1, .8, .55), 1.2, 12, true)
 	_lamp(holder.position + Vector3(9, 3.4, 6), Color(1, .8, .55), 1.2, 12, false)
+
+# ---------- Main Street ----------
+func _building(kind: String, x: float, z: float, ry: float, height: float, sign: String) -> void:
+	var n := _fit(kind)
+	var sz: Vector3 = n.get_meta("size")
+	var k := height / sz.y
+	n.scale = Vector3.ONE * k
+	sz *= k
+	n.position = Vector3(x, hgt(x, z) - .1, z)
+	n.rotation.y = ry + float(n.get_meta("turn"))
+	var body := StaticBody3D.new()
+	var cs := CollisionShape3D.new()
+	var bs := BoxShape3D.new()
+	bs.size = sz / k * Vector3(.92, 1, .92)
+	cs.shape = bs
+	cs.position.y = sz.y / k / 2
+	body.add_child(cs)
+	n.add_child(body)
+	var front := Vector3(sin(ry), 0, cos(ry))
+	var depth: float = sz.z if absf(float(n.get_meta("turn"))) < .1 else sz.x
+	if sign != "":
+		var t := Label3D.new()
+		t.text = sign
+		t.font_size = 96
+		t.pixel_size = .006
+		t.modulate = Color(1, .92, .75)
+		t.outline_size = 18
+		t.outline_modulate = Color(.1, .05, .03)
+		t.position = n.position + front * (depth / 2 + .25) + Vector3(0, 3.3, 0)
+		t.rotation.y = ry
+		add_child(t)
+	_lamp(n.position + front * (depth / 2 + 1.5) + Vector3(0, 3.0, 0), Color(1, .8, .55), 1.3, 9.0, false)
+
+func _downtown() -> void:
+	var mk: Dictionary = M.marks
+	var E := -PI / 2   # faces west, toward the road, for buildings on the east side
+	var W := PI / 2
+	_building("amer", mk.police[0], mk.police[1], W, 6.5, "MONMOUTH POLICE")
+	_building("brick", mk.store[0], mk.store[1], E, 8.5, "GENERAL STORE")
+	_building("blue", mk.bakery[0], mk.bakery[1], E, 7.0, "APPLE VALLEY BAKERY")
+	_building("brick", mk.townoff[0], mk.townoff[1], E, 7.5, "MONMOUTH TOWN OFFICE")
+	_building("farm", mk.home.x, mk.home.z, E, 7.6, "")
+
+# ---------- parked cars ----------
+const CAR := [["fh80", 5.0, PI, "Bodycolor"], ["pick80", 5.0, PI / 2, ""], ["shvan", 5.3, PI, "Body"], ["fh80", 5.0, PI, "Bodycolor"]]
+var paints := {}
+
+func _cars() -> void:
+	var i := 0
+	for c in M.parked:
+		var k: Array = CAR[(i * 5 + 1) % 4]
+		i += 1
+		var n: Node3D = load("res://assets/cars/%s.glb" % k[0]).instantiate()
+		var holder := Node3D.new()
+		holder.add_child(n)
+		add_child(holder)
+		var bb := AABB(); var first := true
+		var ms := n.find_children("*", "MeshInstance3D", true, false)
+		for m: MeshInstance3D in ms:
+			var b: AABB = m.global_transform * m.get_aabb()
+			bb = b if first else bb.merge(b)
+			first = false
+		var s: float = k[1] / max(bb.size.x, bb.size.z)
+		n.scale *= s
+		n.position = -Vector3(bb.get_center().x, bb.position.y, bb.get_center().z) * s
+		var turn := Node3D.new()
+		holder.remove_child(n)
+		turn.add_child(n)
+		turn.rotation.y = k[2]
+		holder.add_child(turn)
+		var x := float(c[0]); var z := float(c[1])
+		holder.position = Vector3(x, hgt(x, z) + .08, z)
+		holder.rotation.y = float(c[2])
+		var col := Color(String(c[3]))
+		for m: MeshInstance3D in ms:
+			m.visibility_range_end = 170
+			if k[3] == "":
+				continue
+			for si in m.mesh.get_surface_count():
+				var mt := m.mesh.surface_get_material(si)
+				if mt and mt.resource_name == k[3]:
+					if not paints.has(col):
+						var p: StandardMaterial3D = mt.duplicate()
+						p.albedo_color = col
+						p.metallic = .5
+						p.roughness = .35
+						paints[col] = p
+					m.set_surface_override_material(si, paints[col])
+		var body := StaticBody3D.new()
+		var cs := CollisionShape3D.new()
+		var bs := BoxShape3D.new()
+		bs.size = Vector3(k[1], 1.4, 1.8)
+		cs.shape = bs
+		cs.position.y = .7
+		body.add_child(cs)
+		holder.add_child(body)
 
 # ---------- trees and street lights ----------
 var taken := {}  # 4 m cells where nothing may be planted
@@ -454,6 +573,10 @@ func _street_lights() -> void:
 			l.spot_attenuation = .8
 			l.shadow_enabled = ri == 1 and lit % 3 == 0
 			l.light_volumetric_fog_energy = 1.6
+			l.distance_fade_enabled = true
+			l.distance_fade_begin = 160
+			l.distance_fade_length = 40
+			l.distance_fade_shadow = 45
 			l.position = Vector3(at.x - s.x * 2.2, y + 8.1, at.y - s.y * 2.2)
 			l.rotation_degrees = Vector3(-90, 0, 0)
 			add_child(l)
@@ -467,14 +590,11 @@ func _sky() -> void:
 	en.background_color = Color(.025, .035, .06)
 	en.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
 	en.ambient_light_color = Color(.35, .45, .7)
-	en.ambient_light_energy = .09
+	en.ambient_light_energy = .12
 	en.tonemap_mode = Environment.TONE_MAPPER_FILMIC
 	en.tonemap_exposure = .9
 	en.ssao_enabled = true
 	en.ssao_intensity = 2.5
-	en.ssil_enabled = true
-	en.sdfgi_enabled = true
-	en.sdfgi_energy = 1.2
 	en.glow_enabled = true
 	en.glow_intensity = .45
 	en.glow_bloom = .08
@@ -495,7 +615,8 @@ func _sky() -> void:
 	moon.light_color = Color(.55, .65, 1)
 	moon.light_energy = .45
 	moon.shadow_enabled = true
-	moon.directional_shadow_max_distance = 120
+	moon.directional_shadow_max_distance = 90
+	moon.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS
 	add_child(moon)
 
 func _snowfall() -> void:
@@ -522,7 +643,152 @@ func _snowfall() -> void:
 	flakes.draw_pass_1 = q
 	add_child(flakes)
 
+# ---------- people ----------
+const PEOPLE := "res://assets/people/"
+var anims := {}
+var skins := {}
+var pace := {}
+
+func _load_anims() -> void:
+	var files := {"walk": "m_walk_neutral", "run": "m_run_neutral", "idle": "m_idle_neutral_01", "sit": "m_sit_table_idle_neutral_01", "talk": "m_gestic_talk_neutral_01"}
+	for key in files:
+		var k := [key, files[key]]
+		var sc: Node = load(PEOPLE + "anim/%s.fbx" % k[1]).instantiate()
+		var an: Animation = sc.get_node("AnimationPlayer").get_animation("Take 001").duplicate()
+		an.loop_mode = Animation.LOOP_LINEAR
+		for i in range(an.get_track_count() - 1, -1, -1):
+			if not String(an.track_get_path(i)).begins_with("Skeleton3D:"):
+				an.remove_track(i)
+		# the clips walk forward; hold the hips in place and remember the natural speed
+		for i in an.get_track_count():
+			if an.track_get_type(i) == Animation.TYPE_POSITION_3D and String(an.track_get_path(i)) == "Skeleton3D:Bip01":
+				var n := an.track_get_key_count(i)
+				var far: Vector3 = an.track_get_key_value(i, n - 1)
+				pace[k[0]] = max(far.z / an.length, .01)
+				for j in n:
+					var v: Vector3 = an.track_get_key_value(i, j)
+					an.track_set_key_value(i, j, Vector3(v.x, v.y, 0))
+		anims[k[0]] = an
+		sc.free()
+
+func _skin(part: String, tint: Color) -> StandardMaterial3D:
+	var key := part + tint.to_html()
+	if skins.has(key):
+		return skins[key]
+	var m := StandardMaterial3D.new()
+	m.albedo_texture = load(PEOPLE + "m07/m013_%s_color.png" % part)
+	m.albedo_color = tint
+	m.roughness = .85
+	if part == "opacity":
+		m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA_SCISSOR
+		m.alpha_scissor_threshold = .4
+		m.cull_mode = BaseMaterial3D.CULL_DISABLED
+	else:
+		m.normal_enabled = true
+		m.normal_texture = load(PEOPLE + "m07/m013_%s_normal.png" % part)
+	skins[key] = m
+	return m
+
+func _person(coat: Color) -> Node3D:
+	var n: Node3D = load(PEOPLE + "m07/m07.fbx").instantiate()
+	var mesh: MeshInstance3D = n.find_children("*", "MeshInstance3D", true, false)[0]
+	mesh.set_surface_override_material(0, _skin("body", coat))
+	mesh.set_surface_override_material(1, _skin("head", Color.WHITE))
+	mesh.set_surface_override_material(2, _skin("opacity", Color.WHITE))
+	var ap: AnimationPlayer = n.get_node("AnimationPlayer")
+	var lib := AnimationLibrary.new()
+	for k in anims:
+		lib.add_animation(k, anims[k])
+	ap.add_animation_library("m", lib)
+	ap.play("m/idle")
+	n.set_meta("ap", ap)
+	return n
+
+var folk: Array = []   # [node, name, lines, next line]
+var talking := -1
+var prompt: Label
+var speech: Label
+
+func _people() -> void:
+	var mk: Dictionary = M.marks
+	var L := [
+		["Chief Annese", Vector2(float(mk.police[0]) + 10.5, float(mk.police[1]) + 2), PI / 2, Color(.45, .55, .8), ["Sit down a minute. You came in on foot? From which way?", "No wallet, no licence, no name. I've had the job nineteen years and that's a first for December.", "Stay in town where I can find you. And stay off the ice after dark.", "If you remember anything, anything at all, you come and tell me before you tell anybody else."]],
+		["Town clerk", Vector2(float(mk.townoff[0]) - 9, float(mk.townoff[1])), -PI / 2, Color(.7, .6, .6), ["Office is closed till Monday. I only came by for the heat bill.", "Every deed in this town is in that building. Births, too. You could look yourself up, if you had a name to give me.", "Somebody paid the taxes on the old Academy Road place in cash. Left it in the night box. No note."]],
+		["Girl from the bakery", Vector2(float(mk.bakery[0]) - 8, float(mk.bakery[1]) + 1), -PI / 2, Color(.6, .8, 1), ["We're out of everything but molasses doughnuts. They're the best ones anyway.", "The Theater's dark till summer. You can hear the piano some nights, though.", "You were in Leone's all afternoon. People noticed."]],
+	]
+	for q in L:
+		var body := StaticBody3D.new()
+		var cs := CollisionShape3D.new()
+		var cap := CapsuleShape3D.new()
+		cap.radius = .3
+		cap.height = 1.7
+		cs.shape = cap
+		cs.position.y = .85
+		body.add_child(cs)
+		var n := _person(q[3])
+		body.add_child(n)
+		var at: Vector2 = q[1]
+		body.position = Vector3(at.x, hgt(at.x, at.y), at.y)
+		body.rotation.y = q[2]
+		add_child(body)
+		folk.append([body, q[0], q[4], 0])
+
+func _hud() -> void:
+	var layer := CanvasLayer.new()
+	add_child(layer)
+	prompt = Label.new()
+	prompt.set_anchors_preset(Control.PRESET_CENTER_BOTTOM)
+	prompt.position = Vector2(-200, -150)
+	prompt.size = Vector2(400, 30)
+	prompt.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	prompt.add_theme_font_size_override("font_size", 20)
+	prompt.add_theme_color_override("font_color", Color(1, .9, .7))
+	layer.add_child(prompt)
+	speech = Label.new()
+	speech.set_anchors_preset(Control.PRESET_CENTER_BOTTOM)
+	speech.position = Vector2(-420, -120)
+	speech.size = Vector2(840, 90)
+	speech.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	speech.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	speech.add_theme_font_size_override("font_size", 24)
+	speech.add_theme_color_override("font_outline_color", Color.BLACK)
+	speech.add_theme_constant_override("outline_size", 8)
+	layer.add_child(speech)
+
+func _talk() -> void:
+	var near := -1
+	for i in folk.size():
+		if folk[i][0].position.distance_to(player.position) < 2.6:
+			near = i
+	if near < 0:
+		prompt.text = ""
+		if talking >= 0:
+			folk[talking][0].get_child(1).get_meta("ap").play("m/idle", .3)
+			talking = -1
+			speech.text = ""
+		return
+	prompt.text = "" if talking == near else "E   Talk to " + folk[near][1]
+	if Input.is_action_just_pressed("ui_accept") or _e_down():
+		var f: Array = folk[near]
+		talking = near
+		speech.text = f[1] + ":  " + f[2][f[3]]
+		f[3] = (f[3] + 1) % f[2].size()
+		f[0].get_child(1).get_meta("ap").play("m/talk", .3)
+		var to: Vector3 = player.position - f[0].position
+		f[0].rotation.y = atan2(to.x, to.z)
+
+var e_was := false
+func _e_down() -> bool:
+	var d := Input.is_physical_key_pressed(KEY_E)
+	var hit := d and not e_was
+	e_was = d
+	return hit
+
 # ---------- you ----------
+var me: Node3D
+var pivot: Node3D
+var facing := 0.0
+
 func _player() -> void:
 	player = CharacterBody3D.new()
 	var cs := CollisionShape3D.new()
@@ -532,21 +798,33 @@ func _player() -> void:
 	cs.shape = cap
 	cs.position.y = .85
 	player.add_child(cs)
+	me = _person(Color.WHITE)
+	player.add_child(me)
+	# the camera rides on an arm behind the shoulder and shortens when a wall is in the way
+	pivot = Node3D.new()
+	add_child(pivot)
+	var arm := SpringArm3D.new()
+	arm.spring_length = 3.3
+	arm.margin = .2
+	arm.add_excluded_object(player.get_rid())
+	arm.position = Vector3(.45, 0, 0)
+	pivot.add_child(arm)
 	cam = Camera3D.new()
-	cam.position.y = 1.62
-	cam.fov = 62
+	cam.fov = 58
 	cam.far = 420
-	player.add_child(cam)
+	arm.add_child(cam)
 	# on Main Street, outside Leone's
 	var at: Array = M.marks.leones
 	player.position = Vector3(float(at[0]) + 17, hgt(at[0] + 17, at[1] + 6) + .3, float(at[1]) + 6)
-	yaw = PI / 2
+	yaw = -PI / 2
+	pitch = -.12
+	facing = PI / 2
 	add_child(player)
 
 func _unhandled_input(e: InputEvent) -> void:
 	if e is InputEventMouseMotion and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
 		yaw -= e.relative.x * .0025
-		pitch = clamp(pitch - e.relative.y * .0025, -1.3, 1.3)
+		pitch = clamp(pitch - e.relative.y * .0025, -1.1, .6)
 	elif e is InputEventKey and e.pressed and e.keycode == KEY_ESCAPE:
 		Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 	elif e is InputEventMouseButton and e.pressed:
@@ -555,17 +833,28 @@ func _unhandled_input(e: InputEvent) -> void:
 func _physics_process(dt: float) -> void:
 	if shooting:
 		return
-	player.rotation.y = yaw
-	cam.rotation.x = pitch
 	var v := Vector3.ZERO
 	if Input.is_physical_key_pressed(KEY_W): v.z -= 1
 	if Input.is_physical_key_pressed(KEY_S): v.z += 1
 	if Input.is_physical_key_pressed(KEY_A): v.x -= 1
 	if Input.is_physical_key_pressed(KEY_D): v.x += 1
-	v = v.normalized().rotated(Vector3.UP, yaw) * (6.0 if Input.is_physical_key_pressed(KEY_SHIFT) else 2.4)
+	var run := Input.is_physical_key_pressed(KEY_SHIFT)
+	v = v.normalized().rotated(Vector3.UP, yaw) * (5.2 if run else 1.8)
 	player.velocity = Vector3(v.x, player.velocity.y - 14 * dt, v.z)
 	player.move_and_slide()
+	var ap: AnimationPlayer = me.get_meta("ap")
+	var want := "m/idle"
+	if v.length() > .2:
+		facing = atan2(v.x, v.z)
+		want = "m/run" if run else "m/walk"
+	if ap.current_animation != want:
+		ap.play(want, .2)
+	ap.speed_scale = v.length() / pace[want.substr(2)] if pace.get(want.substr(2), 0.0) > .3 else 1.0
+	me.rotation.y = lerp_angle(me.rotation.y, facing, min(1.0, dt * 10))
+	pivot.position = player.position + Vector3(0, 1.5, 0)
+	pivot.rotation = Vector3(pitch, yaw, 0)
 	flakes.global_position = player.global_position + Vector3(0, 11, 0)
+	_talk()
 
 # test pictures: godot --path godot -- shot <folder>
 func _shoot(dir: String) -> void:
@@ -581,8 +870,11 @@ func _shoot(dir: String) -> void:
 		["fire", Vector3(lx + 22, 1.8, lz - 40), Vector3(lx + 2, 2.5, lz - 57)],
 		["houses", Vector3(-690, 3, 250), Vector3(-704, 2, 215)],
 		["high", Vector3(lx + 60, 45, lz + 60), Vector3(lx, 0, lz - 20)],
+		["you", Vector3(lx + 20.5, 1.5, lz + 8.5), Vector3(lx + 17, 1.1, lz + 6)],
+		["chief", Vector3(lx + 17, 1.6, lz - 24), Vector3(float(M.marks.police[0]) + 10.5, 1.2, float(M.marks.police[1]) + 2)],
+		["shops", Vector3(lx + 14, 1.7, lz + 30), Vector3(float(M.marks.townoff[0]), 3, float(M.marks.townoff[1]))],
 	]
-	player.remove_child(cam)
+	cam.get_parent().remove_child(cam)
 	add_child(cam)
 	for s in views:
 		var p: Vector3 = s[1]
@@ -594,4 +886,27 @@ func _shoot(dir: String) -> void:
 			await get_tree().process_frame
 		await RenderingServer.frame_post_draw
 		get_viewport().get_texture().get_image().save_jpg("%s/%s.jpg" % [dir, s[0]], .88)
+	get_tree().quit()
+
+# speed test: godot --path godot -- bench
+func _bench() -> void:
+	shooting = true
+	get_window().always_on_top = true
+	DisplayServer.window_set_vsync_mode(DisplayServer.VSYNC_DISABLED)
+	var L: Array = M.marks.leones
+	var views := [["street", Vector3(float(L[0]) + 17, 1.6, float(L[1]) + 6), Vector3(float(L[0]), 1.5, float(L[1]) - 30)], ["inside", Vector3(float(L[0]) - 6, 1.6, float(L[1]) + 1), Vector3(float(L[0]) - 10, 1.2, float(L[1]) - 4)], ["woods", Vector3(-400, 1.6, 300), Vector3(-300, 3, 250)]]
+	cam.get_parent().remove_child(cam)
+	add_child(cam)
+	for v in views:
+		var p: Vector3 = v[1]
+		var t: Vector3 = v[2]
+		cam.global_position = Vector3(p.x, hgt(p.x, p.z) + p.y, p.z)
+		cam.look_at(Vector3(t.x, hgt(t.x, t.z) + t.y, t.z))
+		for i in 60:
+			await get_tree().process_frame
+		var t0 := Time.get_ticks_usec()
+		for i in 120:
+			await get_tree().process_frame
+		var ms := (Time.get_ticks_usec() - t0) / 120000.0
+		print("BENCH %s: %.1f ms/frame (%.0f fps), draw calls %d, triangles %d" % [v[0], ms, 1000.0 / ms, Performance.get_monitor(Performance.RENDER_TOTAL_DRAW_CALLS_IN_FRAME), Performance.get_monitor(Performance.RENDER_TOTAL_PRIMITIVES_IN_FRAME)])
 	get_tree().quit()

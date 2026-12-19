@@ -20,3 +20,9 @@ Models are used under [Creative Commons Attribution 4.0](https://creativecommons
 | Street light | [Street light](https://sketchfab.com/3d-models/aa9ee1dba1324584a063a2da00fb71d9) | thundermind |
 
 Changes: rescaled, grass and roof turned to snow, lamps given real lights, some background planes hidden.
+
+## People
+- Character "Male_Adult_07" and the walk, run, idle, sit and talk animations: Microsoft Rocketbox avatar library, MIT licence, © Microsoft. https://github.com/microsoft/Microsoft-Rocketbox
+
+## Cars
+- Parked cars (sedan, pickup, van): see `../assets/CARS-CREDITS.md` for authors and licences.

@@ -61,9 +61,9 @@ const board=(t,x,z,ry,w,h,bg='#e9e6da',fg='#1c1c1c',y=1.9)=>{sign(t,w,h,bg,fg,x+
 /* JOBS: everything to build, by tile. Each has a height to stand on */
 const JOBS=new Map(),job=(x,z,h,f)=>{const k=ckey(Math.floor(x/CS),Math.floor(z/CS));JOBS.has(k)?JOBS.get(k).push([x,z,h,f]):JOBS.set(k,[[x,z,h,f]])};
 for(const[x,z,f]of TOWN)job(x,z,gy(x,z),f);
-/* the name of each town where the road comes in, a post every 20 m, and a power line beside the asphalt */
+/* a post every 20 m, and a power line beside the asphalt */
 const perp=(r,i,o)=>{const[dx,dz]=dirAt(r.P,i),[x,z]=r.P[i];return[x-dz*o,z+dx*o,Math.atan2(dx,dz)]};
-ROADL.forEach((r,n)=>{const L=r.P,tar=r.w>7;for(const s of SITEL){if(!s.big)continue;let was=hyp(L[0][0]-s.x,L[0][1]-s.z)<s.r;for(let i=1;i<L.length;i++){const now=hyp(L[i][0]-s.x,L[i][1]-s.z)<s.r;if(now!=was){/* stand on the right of whoever is arriving, facing them */const[x,z,a]=perp(r,i,now?6.6:-6.6);job(x,z,gy(x,z),()=>board(s.n.toUpperCase(),0,0,now?a+PI:a,3.4,.8))}was=now}}
+ROADL.forEach((r,n)=>{const L=r.P,tar=r.w>7;for(const s of SITEL){if(!s.big)continue;let was=hyp(L[0][0]-s.x,L[0][1]-s.z)<s.r;for(let i=1;i<L.length;i++){const now=hyp(L[i][0]-s.x,L[i][1]-s.z)<s.r;was=now}}
  let pole=null;for(let i=2;i<L.length-2;i++){const wet=wetD(...L[i])<3;if(i%5==0&&tar)for(const o of[-5.1,5.1]){const[x,z,a]=perp(r,i,o);if(roadE(x,z)<.6)continue;job(x,z,gy(x,z),()=>{put('vc',box(.11,1.15,.09),0,.45,0,'#e2e2de',a);put('vc',box(.115,.2,.095),0,.8,0,'#1c1c1e',a);put('lm',box(.07,.11,.1),0,.8,0,'#c8632a',a)})}
   if(wet&&i%3==0)for(const o of[-5.5,5.5]){const[x,z]=perp(r,i,o);job(x,z,gy(x,z),()=>{firPlain(1.5)})}
   if(tar&&i%10==0){const[x,z,a]=perp(r,i,9.5);if(wet||roadE(x,z)<2.5){pole=null;continue}const y=gy(x,z),p=pole;pole=[x,y,z,a];job(x,z,0,()=>{put('tr',cyl(.09,.14,8.4,6),0,y+3.8,0,'#7a6a5c');put('wo',box(1.7,.12,.1),0,y+7.4,0,'#6a5c50',a);for(const q of[-.7,0,.7])put('vc',cyl(.04,.05,.14,6),q*Math.cos(a),y+7.54,-q*Math.sin(a),'#dfe4e2');if(p)for(const q of[-.7,.7]){const A=[q*Math.cos(a),y+7.6,-q*Math.sin(a)],B_=[p[0]-x+q*Math.cos(p[3]),p[1]+7.6,p[2]-z-q*Math.sin(p[3])],m=[(A[0]+B_[0])/2,(A[1]+B_[1])/2-.8,(A[2]+B_[2])/2];put('ir',beam(A,m,.022,.022),0,0,0,'#2a282c');put('ir',beam(m,B_,.022,.022),0,0,0,'#2a282c')}round(0,0,.16)})}}});

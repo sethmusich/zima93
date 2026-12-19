@@ -47,10 +47,13 @@ func _ready() -> void:
 	_trees()
 	_snowfall()
 	_player()
+	_townies()
 	get_window().size_changed.connect(_fit_screen)
 	_fit_screen()
 	var a := OS.get_cmdline_user_args()
-	if a.size() > 1 and a[0] == "shot":
+	if a.size() > 1 and a[0] == "fight":
+		_fighttest(a[1])
+	elif a.size() > 1 and a[0] == "shot":
 		_shoot(a[1])
 	elif a.size() > 0 and a[0] == "bench":
 		_bench()
@@ -60,8 +63,7 @@ func _ready() -> void:
 # never draw the 3D picture at more than about 1.4 million pixels; a full Retina screen is stretched up from that
 func _fit_screen() -> void:
 	var px := float(get_window().size.x * get_window().size.y)
-	get_viewport().scaling_3d_mode = Viewport.SCALING_3D_MODE_FSR
-	get_viewport().scaling_3d_scale = clamp(sqrt(1.4e6 / px), .4, 1.0)
+	get_viewport().scaling_3d_scale = 1.0   # the whole picture is already drawn small and blown up, old-console style
 
 # ---------- ground ----------
 func hgt(x: float, z: float) -> float:
@@ -343,6 +345,11 @@ func _building(kind: String, x: float, z: float, ry: float, height: float, sign:
 	var k := height / sz.y
 	n.scale = Vector3.ONE * k
 	sz *= k
+	var front := Vector3(sin(ry), 0, cos(ry))
+	var depth: float = sz.z if absf(float(n.get_meta("turn"))) < .1 else sz.x
+	var back: float = max(0.0, depth / 2 - 3.5)
+	x -= front.x * back
+	z -= front.z * back
 	n.position = Vector3(x, hgt(x, z) - .1, z)
 	n.rotation.y = ry + float(n.get_meta("turn"))
 	var body := StaticBody3D.new()
@@ -353,8 +360,6 @@ func _building(kind: String, x: float, z: float, ry: float, height: float, sign:
 	cs.position.y = sz.y / k / 2
 	body.add_child(cs)
 	n.add_child(body)
-	var front := Vector3(sin(ry), 0, cos(ry))
-	var depth: float = sz.z if absf(float(n.get_meta("turn"))) < .1 else sz.x
 	if sign != "":
 		var t := Label3D.new()
 		t.text = sign
@@ -587,23 +592,19 @@ func _street_lights() -> void:
 func _sky() -> void:
 	var en := Environment.new()
 	en.background_mode = Environment.BG_COLOR
-	en.background_color = Color(.025, .035, .06)
+	en.background_color = Color(.1, .12, .16)
 	en.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
 	en.ambient_light_color = Color(.35, .45, .7)
-	en.ambient_light_energy = .12
+	en.ambient_light_energy = .3
 	en.tonemap_mode = Environment.TONE_MAPPER_FILMIC
 	en.tonemap_exposure = .9
-	en.ssao_enabled = true
-	en.ssao_intensity = 2.5
 	en.glow_enabled = true
 	en.glow_intensity = .45
 	en.glow_bloom = .08
-	en.volumetric_fog_enabled = true
-	en.volumetric_fog_density = .01
-	en.volumetric_fog_albedo = Color(.75, .8, .9)
 	en.fog_enabled = true
-	en.fog_light_color = Color(.035, .05, .085)
-	en.fog_density = .004
+	# thick snow fog: you see about a block, the rest of town is out there somewhere
+	en.fog_light_color = Color(.1, .12, .16)
+	en.fog_density = .032
 	en.adjustment_enabled = true
 	en.adjustment_saturation = .85
 	en.adjustment_contrast = 1.06
@@ -733,27 +734,273 @@ func _people() -> void:
 		add_child(body)
 		folk.append([body, q[0], q[4], 0])
 
+const U := .67   # the screen is 854 wide now, not 1280
+
+func _label(layer: Node, preset: int, l: float, t: float, r: float, b: float, px: int) -> Label:
+	var n := Label.new()
+	n.set_anchors_preset(preset)
+	n.offset_left = l * U; n.offset_top = t * U; n.offset_right = r * U; n.offset_bottom = b * U
+	n.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	n.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	n.add_theme_font_size_override("font_size", int(px * U))
+	n.add_theme_color_override("font_outline_color", Color.BLACK)
+	n.add_theme_constant_override("outline_size", 5)
+	layer.add_child(n)
+	return n
+
 func _hud() -> void:
 	var layer := CanvasLayer.new()
 	add_child(layer)
-	prompt = Label.new()
-	prompt.set_anchors_preset(Control.PRESET_CENTER_BOTTOM)
-	prompt.position = Vector2(-200, -150)
-	prompt.size = Vector2(400, 30)
-	prompt.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	prompt.add_theme_font_size_override("font_size", 20)
+	prompt = _label(layer, Control.PRESET_CENTER_BOTTOM, -300, -215, 300, -185, 20)
 	prompt.add_theme_color_override("font_color", Color(1, .9, .7))
-	layer.add_child(prompt)
-	speech = Label.new()
-	speech.set_anchors_preset(Control.PRESET_CENTER_BOTTOM)
-	speech.position = Vector2(-420, -120)
-	speech.size = Vector2(840, 90)
-	speech.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	speech.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	speech.add_theme_font_size_override("font_size", 24)
-	speech.add_theme_color_override("font_outline_color", Color.BLACK)
-	speech.add_theme_constant_override("outline_size", 8)
-	layer.add_child(speech)
+	speech = _label(layer, Control.PRESET_CENTER_BOTTOM, -440, -180, 440, -90, 24)
+	menu = _label(layer, Control.PRESET_CENTER_BOTTOM, -500, -70, 500, -30, 22)
+	menu.add_theme_color_override("font_color", Color(1, .85, .5))
+	vitals = _label(layer, Control.PRESET_BOTTOM_LEFT, 24, -50, 330, -20, 20)
+	vitals.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
+	bar = HBoxContainer.new()
+	bar.set_anchors_preset(Control.PRESET_CENTER_TOP)
+	bar.offset_left = -270; bar.offset_right = 270; bar.offset_top = 12; bar.offset_bottom = 50
+	bar.alignment = BoxContainer.ALIGNMENT_CENTER
+	bar.add_theme_constant_override("separation", 10)
+	layer.add_child(bar)
+	speech.text = "Leone's. A hot dog going cold in front of you. You don't know how you got here."
+
+# ---------- Townies and fights ----------
+var foes: Array = []      # {body, ap, hp, name}
+var hp := 100.0
+var ammo := 8
+var fight: Array = []     # the Townies in this fight
+var order: Array = []     # -1 is you, otherwise a place in fight
+var turn := 0
+var busy := false
+var guard := false
+var aim := 0
+var calm := 0.0
+var bar: HBoxContainer
+var menu: Label
+var vitals: Label
+var mark: Label3D
+var arm: SpringArm3D
+var start: Vector3
+
+func _townies() -> void:
+	var mk: Dictionary = M.marks
+	var lx := float(mk.leones[0]) + 15; var lz := float(mk.leones[1])
+	var spots := [[lx, lz + 80, 2], [lx + 1, lz - 130, 1], [float(mk.dump.x), float(mk.dump.z), 3], [float(mk.home.x) + 16, float(mk.home.z), 2], [float(mk.kwik.x) + 8, float(mk.kwik.z) + 10, 2]]
+	for sp in spots:
+		for i in int(sp[2]):
+			var body := StaticBody3D.new()
+			var cs := CollisionShape3D.new()
+			var cap := CapsuleShape3D.new()
+			cap.radius = .3
+			cap.height = 1.7
+			cs.shape = cap
+			cs.position.y = .85
+			body.add_child(cs)
+			var n := _person(Color(.42, .55, .68))
+			body.add_child(n)
+			var x: float = sp[0] + i * 1.8; var z: float = sp[1] + (i % 2) * 1.5
+			body.position = Vector3(x, hgt(x, z), z)
+			body.rotation.y = randf() * TAU
+			add_child(body)
+			foes.append({"body": body, "ap": n.get_meta("ap"), "hp": 40, "name": "Townie"})
+	mark = Label3D.new()
+	mark.text = "▼"
+	mark.font_size = 96
+	mark.pixel_size = .005
+	mark.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+	mark.modulate = Color(1, .8, .3)
+	mark.no_depth_test = true
+	mark.visible = false
+	add_child(mark)
+
+func _wait(t: float) -> void:
+	await get_tree().create_timer(t).timeout
+
+# true while a fight is on; walking is frozen and the camera goes to the side
+func _fights(dt: float) -> bool:
+	calm = max(0.0, calm - dt)
+	if fight.is_empty():
+		hp = min(100.0, hp + dt * 1.5)
+		vitals.text = "Health %d      Rounds %d" % [int(hp), ammo]
+		if calm > 0:
+			return false
+		for f in foes:
+			if f.hp > 0 and f.body.position.distance_to(player.position) < 7.0:
+				_begin(f.body.position)
+				return true
+		return false
+	vitals.text = "Health %d      Rounds %d" % [int(max(hp, 0)), ammo]
+	var d: Vector3 = fight[aim].body.position - player.position
+	me.rotation.y = atan2(d.x, d.z)
+	pivot.position = player.position + d * .5 + Vector3(0, 1.3, 0)
+	pivot.rotation = Vector3(-.28, atan2(d.x, d.z) + PI / 2 - .45, 0)
+	mark.position = fight[aim].body.position + Vector3(0, 2.25, 0)
+	return true
+
+func _begin(at: Vector3) -> void:
+	fight = foes.filter(func(f): return f.hp > 0 and f.body.position.distance_to(at) < 16.0)
+	order = [-1]
+	for i in fight.size():
+		order.append(i)
+		var to: Vector3 = player.position - fight[i].body.position
+		fight[i].body.rotation.y = atan2(to.x, to.z)
+	turn = 0; aim = 0; guard = false; busy = false
+	player.velocity = Vector3.ZERO
+	me.get_meta("ap").play("m/idle", .2)
+	me.get_meta("ap").speed_scale = 1.0
+	arm.spring_length = 7.5
+	mark.visible = true
+	prompt.text = ""
+	speech.text = "They turn toward you all at once." if fight.size() > 1 else "It turns toward you."
+	_show()
+
+func _show() -> void:
+	for c in bar.get_children():
+		c.queue_free()
+	for k in order.size():
+		var who: int = order[k]
+		if who >= 0 and fight[who].hp <= 0:
+			continue
+		var box := PanelContainer.new()
+		var sb := StyleBoxFlat.new()
+		sb.bg_color = Color(.75, .55, .15, .95) if k == turn else Color(.08, .09, .13, .8)
+		sb.set_content_margin_all(5)
+		sb.set_corner_radius_all(3)
+		box.add_theme_stylebox_override("panel", sb)
+		var t := Label.new()
+		t.text = "You  %d" % int(max(hp, 0)) if who < 0 else "%s %d  %d" % [fight[who].name, who + 1, fight[who].hp]
+		t.add_theme_font_size_override("font_size", 13)
+		box.add_child(t)
+		bar.add_child(box)
+	menu.text = "1 Punch     2 Shoot (%d)     3 Brace     4 Run          ← → pick target" % ammo if order[turn] == -1 and not busy else ""
+
+func _lunge(b: Node3D, to: Vector3) -> void:
+	var home := b.position
+	var d := to - home
+	var tw := create_tween()
+	tw.tween_property(b, "position", home + d.normalized() * max(0.0, d.length() - 1.0), .2)
+	tw.tween_property(b, "position", home, .3)
+	await tw.finished
+
+func _pop(at: Vector3, txt: String, col: Color) -> void:
+	var t := Label3D.new()
+	t.text = txt
+	t.font_size = 110
+	t.pixel_size = .005
+	t.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+	t.no_depth_test = true
+	t.modulate = col
+	t.position = at + Vector3(0, 1.9, 0)
+	add_child(t)
+	var tw := create_tween()
+	tw.tween_property(t, "position:y", t.position.y + 1.0, .8)
+	tw.tween_callback(t.queue_free)
+
+func _hurt(t: Dictionary, n: int) -> void:
+	t.hp -= n
+	_pop(t.body.position, str(n), Color(1, .9, .6))
+	if t.hp <= 0:
+		t.hp = 0
+		t.ap.pause()
+		t.body.get_child(0).set_deferred("disabled", true)
+		create_tween().tween_property(t.body, "rotation:x", -PI / 2, .5)
+
+func _act(kind: String) -> void:
+	busy = true
+	guard = false
+	_show()
+	var t: Dictionary = fight[aim]
+	if kind == "punch":
+		speech.text = "You swing."
+		await _lunge(player, t.body.position)
+		_hurt(t, randi_range(9, 14))
+	elif kind == "shoot":
+		if ammo <= 0:
+			speech.text = "Click. Empty."
+		else:
+			ammo -= 1
+			speech.text = "The shot rolls out over the snow."
+			_hurt(t, randi_range(20, 28))
+	elif kind == "brace":
+		guard = true
+		speech.text = "You brace."
+	elif kind == "run":
+		if randf() < .6:
+			speech.text = "You get clear."
+			calm = 12.0
+			_end()
+			return
+		speech.text = "They cut you off."
+	await _wait(.7)
+	_next()
+
+func _next() -> void:
+	if fight.all(func(f): return f.hp <= 0):
+		speech.text = "It lies still. No blood on the snow."
+		_end()
+		return
+	turn = (turn + 1) % order.size()
+	var who: int = order[turn]
+	if who >= 0 and fight[who].hp <= 0:
+		_next()
+		return
+	if who < 0:
+		busy = false
+		while fight[aim].hp <= 0:
+			aim = (aim + 1) % fight.size()
+		_show()
+		return
+	_show()
+	await _wait(.5)
+	var f: Dictionary = fight[who]
+	await _lunge(f.body, player.position)
+	var n := randi_range(6, 11)
+	if guard:
+		n = n / 2
+	hp -= n
+	_pop(player.position, str(n), Color(1, .35, .3))
+	speech.text = "Cold hands. It takes the breath out of you."
+	if hp <= 0:
+		await _wait(.8)
+		speech.text = "You come to in Leone's with your face on the counter."
+		hp = 50
+		calm = 6.0
+		player.position = start
+		_end()
+		return
+	await _wait(.5)
+	_next()
+
+func _end() -> void:
+	fight = []
+	order = []
+	busy = false
+	mark.visible = false
+	menu.text = ""
+	arm.spring_length = 3.3
+	for c in bar.get_children():
+		c.queue_free()
+
+func _fighttest(dir: String) -> void:
+	get_window().always_on_top = true
+	get_window().grab_focus()
+	for i in 20:
+		await get_tree().process_frame
+	await RenderingServer.frame_post_draw
+	get_viewport().get_texture().get_image().save_jpg(dir + "/start.jpg", .88)
+	var p: Vector3 = foes[0].body.position + Vector3(-1, .3, 5)
+	player.position = p
+	await _wait(1.5)
+	await RenderingServer.frame_post_draw
+	get_viewport().get_texture().get_image().save_jpg(dir + "/fight1.jpg", .88)
+	_act("shoot")
+	await _wait(3.5)
+	await RenderingServer.frame_post_draw
+	get_viewport().get_texture().get_image().save_jpg(dir + "/fight2.jpg", .88)
+	print("FIGHT hp ", hp, " foe ", foes[0].hp, " ", foes[1].hp, " turn ", turn, " busy ", busy)
+	get_tree().quit()
 
 func _talk() -> void:
 	var near := -1
@@ -803,7 +1050,7 @@ func _player() -> void:
 	# the camera rides on an arm behind the shoulder and shortens when a wall is in the way
 	pivot = Node3D.new()
 	add_child(pivot)
-	var arm := SpringArm3D.new()
+	arm = SpringArm3D.new()
 	arm.spring_length = 3.3
 	arm.margin = .2
 	arm.add_excluded_object(player.get_rid())
@@ -811,20 +1058,34 @@ func _player() -> void:
 	pivot.add_child(arm)
 	cam = Camera3D.new()
 	cam.fov = 58
-	cam.far = 420
+	cam.far = 170
 	arm.add_child(cam)
-	# on Main Street, outside Leone's
+	# inside Leone's, by the counter
 	var at: Array = M.marks.leones
-	player.position = Vector3(float(at[0]) + 17, hgt(at[0] + 17, at[1] + 6) + .3, float(at[1]) + 6)
+	start = Vector3(float(at[0]) - 6, hgt(at[0] - 6, at[1] + 1) + .6, float(at[1]) + 1)
+	player.position = start
 	yaw = -PI / 2
 	pitch = -.12
 	facing = PI / 2
 	add_child(player)
 
 func _unhandled_input(e: InputEvent) -> void:
-	if e is InputEventMouseMotion and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
+	if e is InputEventMouseMotion and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED and fight.is_empty():
 		yaw -= e.relative.x * .0025
 		pitch = clamp(pitch - e.relative.y * .0025, -1.1, .6)
+	elif e is InputEventKey and e.pressed and not e.echo and not fight.is_empty():
+		if busy or order[turn] != -1:
+			return
+		match e.physical_keycode:
+			KEY_1: _act("punch")
+			KEY_2: _act("shoot")
+			KEY_3: _act("brace")
+			KEY_4: _act("run")
+			KEY_LEFT, KEY_RIGHT:
+				var step := 1 if e.physical_keycode == KEY_RIGHT else fight.size() - 1
+				aim = (aim + step) % fight.size()
+				while fight[aim].hp <= 0:
+					aim = (aim + step) % fight.size()
 	elif e is InputEventKey and e.pressed and e.keycode == KEY_ESCAPE:
 		Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 	elif e is InputEventMouseButton and e.pressed:
@@ -832,6 +1093,8 @@ func _unhandled_input(e: InputEvent) -> void:
 
 func _physics_process(dt: float) -> void:
 	if shooting:
+		return
+	if _fights(dt):
 		return
 	var v := Vector3.ZERO
 	if Input.is_physical_key_pressed(KEY_W): v.z -= 1

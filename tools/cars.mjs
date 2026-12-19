@@ -9,17 +9,16 @@ await MS.ready;const[,,D,OUT]=process.argv,io=new NodeIO().registerExtensions(AL
 /* f: which way the model faces (the game wants +x). L: real length in metres. tris: for the body. glass, drop: material names.
    paint: {material: [hue in degrees, or null for white and grey cars, or [hue, tolerance, contrast]}; W, H: largest wheel size accepted */
 const L={
- zhig:{src:'z2107',f:'+z',L:4.13,tris:9000,glass:/Windows|Details_Transparent/,drop:/Interior/,paint:{CarBody:8}},
- est:{src:'z2104',f:'+z',L:4.12,tris:8000,glass:/Glass/,paint:{Body:[228,62,.8]}},
- mosk:{src:'m412',f:'-z',L:4.12,tris:8000,glass:/02/,paint:{'01_-_Default':[208,120,.55]}},
- volga:{src:'v24',f:'-z',L:4.76,tris:6000,wheelMat:/12/,paint:{gaz24:null}},
- van:{src:'uaz',f:'+z',L:4.36,tris:7000,glass:/glass/,paint:{Uaz_01:95}},
- pick:{src:'piro',f:'+x',L:4.13,tris:5200,nowheels:1,paint:{'Material_23':null}},
- bus:{src:'paz',f:'+z',L:7.1,tris:9000,glass:/gray/,flat:1,paint:{maincolor:1}},
- truck:{src:'g66',f:'+z',L:5.66,tris:11000,flat:1,glass:/^material_1$/,paint:{'.1_0':1}},
- tram:{src:'tram',f:'+x',L:10.4,tris:13000,nowheels:1},
- wreck:{src:'z2101b',f:'-x',L:4.07,tris:8000,drop:/ground/,nowheels:1}};
-const G={pm:{src:'pmb',L:.162,tris:2600,drop:/ammo/,f:'+x'},tt:{src:'ttc',L:.194,tris:2600,f:'-z'},saw:{src:'sawc',L:.52,tris:2400,f:'+x'}};
+ zhig:{src:'fh80',f:'-x',L:5.0,tris:9000,glass:/GLASS/,drop:/INTERIOR/,paint:{Bodycolor:1}},
+ est:{src:'fhsw',f:'-x',L:5.0,tris:9000,glass:/GLASS/,drop:/INTERIOR/,paint:{Body:1}},
+ mosk:{src:'river',f:'-x',L:4.85,tris:9000,glass:/GLASS/,drop:/INTERIOR/,paint:{Bodycolor:1}},
+ volga:{src:'nego',f:'+x',L:5.1,tris:9000,glass:/GLASS/,drop:/INTERIOR/,paint:{bodycolour:1}},
+ van:{src:'pick80',f:'+z',L:5.0,tris:2800,paint:{Mat_lux2:[0,20,1]}},
+ cop:{src:'fhcop',f:'-x',L:5.05,tris:9000,glass:/GLASS/,drop:/INTERIOR/},
+ bus:{src:'sbus2',f:'-z',L:7.4,tris:5000},
+ truck:{src:'plow2',f:'-z',L:5.6,tris:9000},
+ wreck:{src:'rusty',f:'-x',L:5.2,tris:9000,glass:/^trans$/,drop:/Mat_3/,nowheels:1}};
+const G={pm:{src:'python2',L:.29,tris:2600,f:'-x'},tt:{src:'marlin',L:1.0,tris:2600,f:'+x',flat:1,paint:{}},saw:{src:'sawc',L:.52,tris:2400,f:'+x'}};
 const b64=a=>Buffer.from(a.buffer,a.byteOffset,a.byteLength).toString('base64'),r5=x=>+x.toFixed(5);
 const clean=s=>s.replace(/[^A-Za-z0-9]/g,'');
 const lin=v=>Math.round(255*(v<=.0031308?v*12.92:1.055*v**(1/2.4)-.055));
@@ -38,9 +37,9 @@ const pack=(g,want,err=.02,rough)=>{let ix=new Uint32Array(g.i);const pos=new Fl
  return{k:g.k,o:P.map(p=>r5(p[0])),s:P.map(p=>r5(p[1])),t:[T[0][0],T[1][0],T[0][1],T[1][1]].map(r5),p:b64(Q),n:b64(N),u:b64(U),i:b64(new Uint16Array(I)),c:ix.length/3}};
 const build=async(id,o,tex)=>{const d=await io.read(`${D}/${o.src}.glb`),P={},mats={};let pal=[];const tn=turn[o.f];console.log(id);
  d.getRoot().listScenes()[0].traverse(nd=>{const me=nd.getMesh();if(!me)return;const W=nd.getWorldMatrix(),flip=W[0]*(W[5]*W[10]-W[6]*W[9])-W[4]*(W[1]*W[10]-W[2]*W[9])+W[8]*(W[1]*W[6]-W[2]*W[5])<0;
-  for(const p of me.listPrimitives()){const mt=p.getMaterial(),nm=mt.getName();if(o.drop&&o.drop.test(nm))continue;const gl=o.glass&&o.glass.test(nm);let k=gl?'glass':o.flat?id+'_pal':id+'_'+clean(nm),cell=0;if(!gl){mats[k]=mt;if(o.flat){cell=pal.findIndex(q=>q[0]==nm);if(cell<0)cell=pal.push([nm,mt.getBaseColorFactor()])-1}}
+  for(const p of me.listPrimitives()){if(p.getMode()!==4)continue;const mt=p.getMaterial(),nm=mt.getName();if(o.drop&&o.drop.test(nm))continue;const gl=o.glass&&o.glass.test(nm);let k=gl?'glass':o.flat?id+'_pal':id+'_'+clean(nm),cell=0;if(!gl){mats[k]=mt;if(o.flat){cell=pal.findIndex(q=>q[0]==nm);if(cell<0)cell=pal.push([nm,mt.getBaseColorFactor()])-1}}
    const g=P[k]||(P[k]={k,p:[],n:[],u:[],i:[]}),b=g.p.length/3,a=p.getAttribute('POSITION'),N=p.getAttribute('NORMAL'),U=p.getAttribute('TEXCOORD_0'),I=p.getIndices(),e=[0,0,0],m=(x,y,z,w)=>[W[0]*x+W[4]*y+W[8]*z+W[12]*w,W[1]*x+W[5]*y+W[9]*z+W[13]*w,W[2]*x+W[6]*y+W[10]*z+W[14]*w];
-   for(let i=0;i<a.getCount();i++){a.getElement(i,e);let q=m(...e,1),[x,z]=tn(q[0],q[2]);g.p.push(x,q[1],z);if(N)N.getElement(i,e);q=m(...e,0);[x,z]=tn(q[0],q[2]);const l=Math.hypot(x,q[1],z)||1;g.n.push(x/l,q[1]/l,z/l);if(gl)g.u.push(0,0);else if(o.flat)g.u.push((cell%8+.5)/8,(Math.floor(cell/8)+.5)/4);else{U.getElement(i,e);g.u.push(e[0],e[1])}}
+   for(let i=0;i<a.getCount();i++){a.getElement(i,e);let q=m(...e,1),[x,z]=tn(q[0],q[2]);g.p.push(x,q[1],z);if(N)N.getElement(i,e);q=m(...e,0);[x,z]=tn(q[0],q[2]);const l=Math.hypot(x,q[1],z)||1;g.n.push(x/l,q[1]/l,z/l);if(gl)g.u.push(0,0);else if(o.flat)g.u.push((cell%8+.5)/8,(Math.floor(cell/8)+.5)/4);else if(U){U.getElement(i,e);g.u.push(e[0],e[1])}else g.u.push(.5,.5)}
    const n=I?I.getCount():a.getCount();for(let i=0;i<n;i+=3){const t=[0,1,2].map(c=>b+(I?I.getScalar(i+c):i+c));g.i.push(t[0],...(flip?[t[2],t[1]]:[t[1],t[2]]))}}});
  const lo=[1e9,1e9,1e9],hi=[-1e9,-1e9,-1e9];for(const k in P)for(const a of P[k].i)for(let c=0;c<3;c++){const v=P[k].p[a*3+c];lo[c]=Math.min(lo[c],v);hi[c]=Math.max(hi[c],v)}
  const s=o.L/(hi[0]-lo[0]),of=[(lo[0]+hi[0])/2,lo[1],(lo[2]+hi[2])/2];for(const k in P){const p=P[k].p;for(let i=0;i<p.length;i++)p[i]=(p[i]-of[i%3])*s}const size=[0,1,2].map(c=>(hi[c]-lo[c])*s);
@@ -56,7 +55,8 @@ const build=async(id,o,tex)=>{const d=await io.read(`${D}/${o.src}.glb`),P={},ma
  let tot=0;for(const k in P)tot+=P[k].i.length/3;const m=[],wm=[];for(const k in P)if(P[k].i.length)m.push(pack(P[k],Math.max(40,Math.round(o.tris*P[k].i.length/3/tot))));let wt=0;for(const k in WP)wt+=WP[k].i.length/3;for(const k in WP)wm.push(pack(WP[k],Math.max(60,Math.round(700*WP[k].i.length/3/wt)),.03,1));
  console.log('   size',size.map(v=>v.toFixed(2)).join(' x '),'tris',tot,'>',m.reduce((a,q)=>a+q.c,0),'wheel',wt,'>',wm.reduce((a,q)=>a+q.c,0));
  for(const k in mats){if(tex[k])continue;const mt=mats[k];if(o.flat){const A=Buffer.alloc(64*32*4);for(let y=0;y<32;y++)for(let x=0;x<64;x++){const q=pal[Math.floor(y/8)*8+Math.floor(x/8)],i=(y*64+x)*4;if(!q)continue;const pt=o.paint[q[0]];for(let c=0;c<3;c++)A[i+c]=pt?215:lin(q[1][c]);A[i+3]=pt?255:128}tex[k]={d:(await sharp(A,{raw:{width:64,height:32,channels:4}}).webp({lossless:true,exact:true}).toBuffer()).toString('base64'),flat:1,paint:1};continue}
-  const bc=mt.getBaseColorTexture(),nt=mt.getNormalTexture(),rt=mt.getMetallicRoughnessTexture(),nm=mt.getName(),pk=o.paint&&Object.keys(o.paint).find(q=>clean(q)==clean(nm)),S=o.gun?384:1024;tex[k]={d:pk?await spray(Buffer.from(bc.getImage()),o.paint[pk],S):await webp(bc.getImage(),o.gun?384:/Bottom|Wheel|material$/.test(k)?512:S,80),n:nt&&await webp(nt.getImage(),o.gun?384:512,80),a:rt&&await webp(rt.getImage(),o.gun?256:512,72),paint:pk?1:0}}
+  const bc=mt.getBaseColorTexture(),nt=mt.getNormalTexture(),rt=mt.getMetallicRoughnessTexture(),nm=mt.getName(),pk=o.paint&&Object.keys(o.paint).find(q=>clean(q)==clean(nm)),S=o.gun?384:1024;
+  /* a material with only a colour and no picture: a small plain one, all paint if it is the body */if(!bc){const c=mt.getBaseColorFactor(),A=Buffer.alloc(16*16*4);for(let i=0;i<256;i++){for(let q=0;q<3;q++)A[i*4+q]=pk?205:lin(c[q]);A[i*4+3]=pk?255:128}tex[k]={d:(await sharp(A,{raw:{width:16,height:16,channels:4}}).webp({lossless:true,exact:true}).toBuffer()).toString('base64'),paint:pk?1:0};continue}tex[k]={d:pk?await spray(Buffer.from(bc.getImage()),o.paint[pk],S):await webp(bc.getImage(),o.gun?384:/Bottom|Wheel|material$/.test(k)?512:S,80),n:nt&&await webp(nt.getImage(),o.gun?384:512,80),a:rt&&await webp(rt.getImage(),o.gun?256:512,72),paint:pk?1:0}}
  return{L:r5(size[0]),H:r5(size[1]),W:r5(size[2]/2),w:wheels.map(w=>[w.x,w.y,w.z,w.r].map(r5)),m,wm}};
 const out=async(f,n,list,gun)=>{const geo={},tex={};for(const k in list)geo[k]=await build(k,{...list[k],gun},tex);const s=`/* Models by the people in assets/CARS-CREDITS.md, CC BY 4.0, modified. Built by tools/cars.mjs */\n(window.${n}=window.${n}||[]).push(${JSON.stringify({geo,tex})});\n`;fs.writeFileSync(path.join(OUT,f),s);console.log(f,(s.length/1e6).toFixed(2),'MB')};
 const K=Object.keys(L),pk=a=>Object.fromEntries(a.map(k=>[k,L[k]]));await out('cars1.js','CARP',pk(K.slice(0,4)));await out('cars2.js','CARP',pk(K.slice(4)));await out('guns.js','CARP',G,1);

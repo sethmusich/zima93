@@ -38,7 +38,7 @@ Fights are turn-based and happen where you stand. Each turn you can walk, take o
 - Walking away from someone next to you costs you a hit. Shove them first.
 - The boxes at the top show everyone in turn order, with the current one lit up. Click an enemy's box to act on them.
 - Health comes back slowly by itself outside fights, in about two minutes from empty. Sitting down or eating is faster.
-- Guns: get into any car once and you find a Makarov with 12 rounds. The thrift shop sells a TT, a sawn-off shotgun and ammunition. Shooting wakes up everyone in the fight.
+- Guns: get into any car once and you find a .38 revolver with 12 rounds. The thrift shop sells a deer rifle, a sawn-off shotgun and ammunition. Shooting wakes up everyone in the fight.
 - People who are held, winding up or off balance do not turn round: get behind them.
 
 The picture is clean and full resolution by default. The old PS2 look (low resolution, ghosting, dithering) is still under Settings, with scanlines and film grain as separate switches. Both live at the end of `js/17-view.js`. Surface materials are the `M` list near the top of `js/03-district.js`.

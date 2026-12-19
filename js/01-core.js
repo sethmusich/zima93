@@ -12,4 +12,4 @@ const S=new T.Scene(),cam=new T.PerspectiveCamera(55,1,.1,400);
 const FOG='#94809a';S.fog=new T.Fog('#7b8283',2,32);S.background=new T.Color('#7b8283');
 const hemi=new T.HemisphereLight('#b9c6ca','#5b5f60',1.2);S.add(hemi);
 const torch=new T.SpotLight('#fff0cf',55,20,.46,.65,1.35);S.add(torch,torch.target);torch.castShadow=true;torch.shadow.mapSize.set(1024,1024);torch.shadow.camera.near=.35;torch.shadow.camera.far=20;torch.shadow.bias=-.0006;torch.shadow.normalBias=.03;torch.shadow.radius=3;
-const sun=new T.DirectionalLight('#dfe6e8',.5);sun.position.set(-30,42,40);S.add(sun,sun.target);{const c=sun.shadow.camera;c.left=c.bottom=-42;c.right=c.top=42;c.near=1;c.far=140;sun.shadow.bias=-.0008;sun.shadow.normalBias=.06;sun.shadow.radius=5}
+const sun=new T.DirectionalLight('#e8e2d6',.85);sun.position.set(-30,42,40);S.add(sun,sun.target);{const c=sun.shadow.camera;c.left=c.bottom=-42;c.right=c.top=42;c.near=1;c.far=140;sun.shadow.bias=-.0008;sun.shadow.normalBias=.06;sun.shadow.radius=5}

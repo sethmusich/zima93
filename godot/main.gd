@@ -15,6 +15,7 @@ var flakes: GPUParticles3D
 var yaw := 0.0
 var pitch := 0.0
 var shooting := false
+var testing := false     # any automated run: the keyboard is ignored
 
 # house models: file, height in metres, turn so the front faces the road, parts to hide
 const HOUSE := {
@@ -64,6 +65,7 @@ func _ready() -> void:
 	get_window().size_changed.connect(_fit_screen)
 	_fit_screen()
 	var a := OS.get_cmdline_user_args()
+	testing = a.size() > 0 and a[0] in ["top", "fight", "shot", "walk", "bench", "story"]
 	if a.size() > 1 and a[0] == "top":
 		_top(a[1])
 	elif a.size() > 1 and a[0] == "fight":
@@ -3904,7 +3906,7 @@ func _player() -> void:
 	add_child(player)
 
 func _unhandled_input(e: InputEvent) -> void:
-	if shooting:
+	if shooting or testing:
 		return    # test runs ignore the keyboard, so stray typing cannot change the picture
 	if e is InputEventMouseMotion and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED and fight.is_empty():
 		yaw -= e.relative.x * .0025

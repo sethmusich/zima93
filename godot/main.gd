@@ -72,10 +72,14 @@ func _ready() -> void:
 		_shoot(a[1])
 	elif a.size() > 0 and a[0] == "walk":
 		_walktest()
+	elif a.size() > 1 and a[0] == "story":
+		_storytest(a[1])
 	elif a.size() > 0 and a[0] == "bench":
 		_bench()
 	else:
 		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+		await get_tree().create_timer(2.2).timeout
+		_conv_start("dot")       # the game opens with Dot leaning over the counter
 
 # never draw the 3D picture at more than about 1.4 million pixels; a full Retina screen is stretched up from that
 func _fit_screen() -> void:
@@ -2820,7 +2824,8 @@ func _leones_people() -> void:
 	var lx := float(at[0]); var lz := float(at[1])
 	var fl := hgt(lx, lz) + .1
 	var dot := _npc("Dot, behind the counter", 0, 0, PI / 2, Color(.9, .88, .85), ["More coffee? You've had four. You said thank you each time like it was the first.", "You came in out of the snow about an hour ago. Didn't give a name. Dog walked in right behind you like she owned the place.", "Leone's been dead since '81. I just never changed the sign. Folks would get lost.", "You paid already. Twenty dollar bill, crisp. Don't see many crisp ones this time of year."], "f09")
-	dot[0].position = Vector3(lx - 12.7, fl, lz - .2)
+	dot[0].position = Vector3(lx - 12.5, fl, lz + .3)
+	dot[0].set_meta("conv", "dot")
 	var old := _npc("Old man at the counter", 0, 0, 0, Color(.8, .78, .74), ["Ayuh.", "Snow like this in '52. Lost two men off the ice at Cochnewagon. Found one.", "You've got your father's walk. Whoever he was.", "Don't go up Academy Road after the light quits blinking. That's all I'll say."], "m03")
 	_seat(old, Vector3(lx - 10.62, fl + .34, lz - 2.42), -PI / 2)
 	var plow := _npc("Plow driver in the booth", 0, 0, 0, Color(.85, .82, .78), ["Been out since four. Road's shut at 202 both ways. Nobody's leaving town tonight, bub.", "I plowed Main twice. Second time there were footprints down the middle. Bare feet.", "Tex Tech's running third shift. I didn't think they had a third shift."], "m05")
@@ -2845,8 +2850,10 @@ func _people() -> void:
 	var chief := _npc("Chief Annese", 0, 0, 0.0, Color(.62, .5, .38), ["Sit down a minute. You came in on foot? From which way?", "No wallet, no licence, no name. I've had the job nineteen years and that's a first for December.", "Stay in town where I can find you. And stay off the ice after dark.", "If you remember anything, anything at all, you come and tell me before you tell anybody else."])
 	chief[0].position = Vector3(float(mk.police[0]) - 2.4, DEEP, float(mk.police[1]) + .5)
 	_hat(chief[0])
+	chief[0].set_meta("conv", "chief")
 	var clerk := _npc("Kwik Shop clerk", 0, 0, -PI / 2, Color(.75, .4, .35), ["Coffee's fresh. Made it an hour ago. Or yesterday. The clock's been funny.", "You want Italians, they're by the door. Take them. Nobody's paying this week.", "Annese was in asking about you. Before you got here. I thought that was strange too.", "Don't go down to the beach. That's not advice, it's just what people have stopped doing."])
 	clerk[0].position = Vector3(float(mk.kwik.x) + 4.6, DEEP, float(mk.kwik.z) + 1.5)
+	clerk[0].set_meta("conv", "kwik")
 	_leones_people()
 	_npc("Town clerk", _side(mk.townoff[1], 7.8).x, float(mk.townoff[1]), -PI / 2, Color(.7, .6, .6), ["Office is closed till Monday. I only came by for the heat bill.", "Every deed in this town is in that building. Births, too. You could look yourself up, if you had a name to give me.", "Somebody paid the taxes on the old Academy Road place in cash. Left it in the night box. No note."])
 	_npc("Girl from the bakery", _side(float(mk.bakery[1]) + 1, 7.8).x, float(mk.bakery[1]) + 1, -PI / 2, Color(.88, .86, .84), ["We're out of everything but molasses doughnuts. They're the best ones anyway.", "The Theater's dark till summer. You can hear the piano some nights, though.", "You were in Leone's all afternoon. People noticed."], "f07")
@@ -2933,10 +2940,18 @@ func _hud() -> void:
 	gr.material = sm
 	grain_mat = sm
 	layer.add_child(gr)
+	conv_bg = ColorRect.new()
+	conv_bg.color = Color(0, 0, 0, .58)
+	conv_bg.set_anchors_preset(Control.PRESET_BOTTOM_WIDE)
+	conv_bg.offset_top = -250 * U
+	conv_bg.offset_bottom = -30 * U
+	conv_bg.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	conv_bg.visible = false
+	layer.add_child(conv_bg)
 	prompt = _label(layer, Control.PRESET_CENTER_BOTTOM, -300, -215, 300, -185, 20)
 	prompt.add_theme_color_override("font_color", Color(1, .9, .7))
 	speech = _label(layer, Control.PRESET_CENTER_BOTTOM, -440, -180, 440, -90, 24)
-	menu = _label(layer, Control.PRESET_CENTER_BOTTOM, -620, -92, 620, -30, 19)
+	menu = _label(layer, Control.PRESET_CENTER_BOTTOM, -620, -104, 620, -30, 19)
 	menu.add_theme_color_override("font_color", Color(1, .85, .5))
 	vitals = _label(layer, Control.PRESET_BOTTOM_LEFT, 24, -28, 900, -4, 17)
 	vitals.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
@@ -2947,7 +2962,24 @@ func _hud() -> void:
 	bar.add_theme_constant_override("separation", 10)
 	layer.add_child(bar)
 	_chart(layer)
-	speech.text = "Leone's. A hot dog going cold in front of you. You don't know how you got here. The black dog at your feet seems to know you.\nWASD walk   Shift run   E talk   M map   F flashlight   Q eat   G next gun"
+	goal_line = _label(layer, Control.PRESET_TOP_LEFT, 22, 16, 1100, 44, 16)
+	goal_line.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
+	goal_line.autowrap_mode = TextServer.AUTOWRAP_OFF
+	goal_line.add_theme_color_override("font_color", Color(.95, .88, .7))
+	book_bg = ColorRect.new()
+	book_bg.color = Color(.05, .05, .06, .86)
+	book_bg.set_anchors_preset(Control.PRESET_CENTER)
+	book_bg.offset_left = -380 * U; book_bg.offset_right = 380 * U; book_bg.offset_top = -280 * U; book_bg.offset_bottom = 250 * U
+	book_bg.visible = false
+	layer.add_child(book_bg)
+	book = Label.new()
+	book.set_anchors_preset(Control.PRESET_FULL_RECT)
+	book.offset_left = 28 * U; book.offset_top = 22 * U; book.offset_right = -28 * U; book.offset_bottom = -22 * U
+	book.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	book.add_theme_font_size_override("font_size", int(15 * U))
+	book.add_theme_color_override("font_color", Color(.9, .87, .78))
+	book_bg.add_child(book)
+	speech.text = "Leone's. A hot dog going cold in front of you. You don't know how you got here. The black dog at your feet seems to know you.\nWASD walk   Shift run   E talk   N notebook   M map   F flashlight   Q eat   G next gun"
 
 # ---------- map screen (M) ----------
 const RNAME := ["ROUTE 202", "MAIN ST", "BLAISDELL RD", "BERRY RD", "MAPLE ST", "SANBORN RD", "ANNABESSACOOK RD", "N MAIN ST", "WILSON POND RD", "BEACH RD", "ACADEMY RD", "PLEASANT ST", "WAUGAN RD", "BLUE RD", "THOMPSON DR", "WELCH AVE", "GRAY MILL RD", "BACK ST", "NORRIS HILL RD"]
@@ -3592,7 +3624,7 @@ func _fighttest(dir: String) -> void:
 func _talk() -> void:
 	var near := -1
 	for i in folk.size():
-		if folk[i][0].position.distance_to(player.position) < 2.6:
+		if folk[i][0].position.distance_to(player.position) < 3.1:
 			near = i
 	if near < 0:
 		var c := _near_car()
@@ -3632,6 +3664,8 @@ func _talk() -> void:
 	prompt.text = "" if talking == near else "E   Talk to " + folk[near][1]
 	if Input.is_action_just_pressed("ui_accept") or _e_down():
 		var f: Array = folk[near]
+		if f[0].has_meta("conv") and _conv_start(String(f[0].get_meta("conv"))):
+			return
 		talking = near
 		speech.text = f[1] + ":  " + f[2][f[3]]
 		f[3] = (f[3] + 1) % f[2].size()
@@ -3646,6 +3680,188 @@ func _e_down() -> bool:
 	var hit := d and not e_was
 	e_was = d
 	return hit
+
+# ---------- the story: the opening ----------
+var story := {}          # things that have happened
+var notes: Array = []    # what you are looking for: [id, text, done]
+var known: Array = []    # what you have found out
+var conv: Dictionary = {}
+var goal_line: Label
+var book: Label
+var book_bg: ColorRect
+var conv_bg: ColorRect
+
+func _book() -> void:
+	var open := ""
+	var t := "NOTEBOOK\n\nLOOKING FOR\n"
+	for n in notes:
+		t += ("   ✓  " if n[2] else "   ▸  ") + String(n[1]) + "\n"
+		if not n[2] and open == "":
+			open = String(n[1])
+	if notes.is_empty():
+		t += "   Nothing yet.\n"
+	t += "\nWHAT YOU KNOW\n"
+	for k in known:
+		t += "   ·  " + String(k) + "\n"
+	if known.is_empty():
+		t += "   Nothing. Not even your name.\n"
+	t += "\nN  close"
+	if book:
+		book.text = t
+		goal_line.text = ("▸  " + open + "      (N  notebook)") if open != "" else ""
+
+func _effect(e: Array) -> void:
+	match String(e[0]):
+		"know":
+			if not known.has(e[1]):
+				known.append(e[1])
+		"goal":
+			var have := false
+			for n in notes:
+				if n[0] == e[1]:
+					n[1] = e[2]
+					have = true
+			if not have:
+				notes.append([e[1], e[2], false])
+		"done":
+			for n in notes:
+				if n[0] == e[1]:
+					n[2] = true
+		"set":
+			story[e[1]] = true
+	_book()
+
+func _conv_start(id: String) -> bool:
+	var n := _conv_nodes(id)
+	if n.is_empty() or not fight.is_empty():
+		return false
+	conv = {"n": n, "at": "start"}
+	player.velocity = Vector3.ZERO
+	me.get_meta("ap").play("m/idle", .3)
+	# turn to whoever is talking, and bring the camera round over your shoulder to look at them
+	for f in folk:
+		if f[0].has_meta("conv") and String(f[0].get_meta("conv")) == id:
+			var d: Vector3 = f[0].global_position - player.global_position
+			facing = atan2(d.x, d.z)
+			me.rotation.y = facing
+			yaw = facing + PI - .45
+			pitch = -.1
+			pivot.rotation = Vector3(pitch, yaw, 0)
+	conv_bg.visible = true
+	speech.offset_top = -400 * U; speech.offset_bottom = -112 * U
+	speech.vertical_alignment = VERTICAL_ALIGNMENT_BOTTOM
+	_conv_show()
+	return true
+
+func _conv_show() -> void:
+	var node: Dictionary = conv.n[conv.at]
+	speech.text = node.say
+	var m := ""
+	var i := 1
+	for o in node.opts:
+		m += "%d   %s\n" % [i, o[0]]
+		i += 1
+	menu.text = m.strip_edges()
+	prompt.text = ""
+
+func _conv_pick(i: int) -> void:
+	var node: Dictionary = conv.n[conv.at]
+	if i >= node.opts.size():
+		return
+	var o: Array = node.opts[i]
+	for k in range(2, o.size()):
+		_effect(o[k])
+	if String(o[1]) == "end":
+		conv = {}
+		speech.text = ""
+		menu.text = ""
+		conv_bg.visible = false
+		speech.offset_top = -180 * U; speech.offset_bottom = -90 * U
+		speech.vertical_alignment = VERTICAL_ALIGNMENT_TOP
+	else:
+		conv.at = o[1]
+		_conv_show()
+
+# what each person has to say the first time; after that they fall back on their ordinary lines
+func _conv_nodes(id: String) -> Dictionary:
+	if story.has(id):
+		return {}
+	match id:
+		"dot":
+			return {
+				"start": {"say": "Dot:  You alright, hon? You've been looking at that hot dog for twenty minutes.", "opts": [["Where am I?", "where"], ["Do you know me?", "knowme"], ["(Say nothing.)", "quiet"]]},
+				"where": {"say": "Dot:  Leone's. Main Street, Monmouth. Maine, if you need it all the way out. You walked in out of the snow about an hour ago and sat down like you'd been coming here for years.", "opts": [["I don't remember that.", "pockets"]]},
+				"knowme": {"say": "Dot:  Never seen you before today. The dog, though. I feel like I've seen the dog.", "opts": [["What's her name?", "dogname"], ["I don't remember coming in.", "pockets"]]},
+				"dogname": {"say": "You turn the tag on her collar to the light. KAIA. Under it, stamped small: 264.\nDot:  There you go. She knows who she is, anyway.", "opts": [["I don't know who I am.", "pockets", ["know", "The dog's tag reads KAIA, and under it the number 264."]]]},
+				"quiet": {"say": "Dot:  That bad, huh. Check your pockets, hon. A man doesn't know his own name, he starts with his pockets.", "opts": [["(Check your coat pockets.)", "pk"]]},
+				"pockets": {"say": "Dot:  Then start with your pockets. That's what the Chief would tell you, and he's right next door if you'd rather hear it from him.", "opts": [["(Check your coat pockets.)", "pk"]]},
+				"pk": {"say": "Left pocket: a brass key on a ring, a paper tag torn off it.\nRight pocket: a matchbook, KWIK SHOP · KENNEBEC GAS, a phone number inked inside the cover in a hand you don't know.\nInside pocket: a pink receipt, MONMOUTH POLICE DEPT · PROPERTY HELD, dated yesterday.\nNo wallet.", "opts": [
+					["Show Dot the receipt.", "rec", ["know", "You carry a brass key with the tag torn off."], ["know", "A Kwik Shop matchbook with a phone number written inside. Not your handwriting."], ["know", "A police property receipt dated yesterday. So yesterday you were here, and talking."], ["goal", "chief", "Ask at the police station what they are holding for you"], ["goal", "kwik", "Ask at the Kwik Shop about the matchbook"], ["goal", "key", "Find the door the brass key opens"]],
+					["Put it all back and get up.", "bye", ["know", "You carry a brass key with the tag torn off."], ["know", "A Kwik Shop matchbook with a phone number written inside. Not your handwriting."], ["know", "A police property receipt dated yesterday. So yesterday you were here, and talking."], ["goal", "chief", "Ask at the police station what they are holding for you"], ["goal", "kwik", "Ask at the Kwik Shop about the matchbook"], ["goal", "key", "Find the door the brass key opens"]]]},
+				"rec": {"say": "Dot:  Dated yesterday. So you were here yesterday, on your feet, talking to Annese. He's next door. White building, two garage doors. He'll be in. He's always in.", "opts": [["Thanks.", "bye"]]},
+				"bye": {"say": "Dot:  Hot dog's on the house. Take the dog out before she eats my floor. And hon, be back in before the light quits.", "opts": [["(Get up.)", "end", ["set", "dot"]]]},
+			}
+		"chief":
+			return {
+				"start": {"say": "Chief Annese:  You again. Sit. No, stand, you'll drip on the chair.", "opts": [["You know me?", "c1"], ["(Put the pink receipt on his desk.)", "c2"]]},
+				"c1": {"say": "Chief Annese:  I know you came in yesterday at four with no name, no wallet and a dog. I know you walked back out before I finished the form. That's all anybody knows.", "opts": [["(Put the pink receipt on his desk.)", "c2"]]},
+				"c2": {"say": "He takes a manila envelope out of the drawer and keeps his hand on it.\nChief Annese:  A wallet. Came off the ice at Center Beach yesterday morning. Empty, but for a photograph. I'm holding it till I know whose it is.", "opts": [["It's mine.", "c3"], ["What's the photograph?", "c4"]]},
+				"c3": {"say": "Chief Annese:  Then tell me the name on the library card that was in it.\nYou open your mouth. Nothing is there.\nChief Annese:  No. Thought not.", "opts": [["What's the photograph?", "c4"]]},
+				"c4": {"say": "Chief Annese:  A house. White farmhouse, snow on the roof, number on the post says 264. There's a 264 on Academy Road. Been empty two winters. Somebody pays the taxes in cash.", "opts": [["Can I have it?", "c5", ["know", "A wallet was found on the ice at Center Beach. In it, one photograph: a white farmhouse, number 264."], ["know", "264 Academy Road has stood empty two winters. Somebody pays its taxes in cash."], ["done", "chief"], ["goal", "key", "Go to 264 Academy Road: north on Main, left at the blinking light"]]]},
+				"c5": {"say": "Chief Annese:  Come back with a name and you can have it. And don't go up Academy Road on foot in the dark. Take a car. Half this town leaves the keys in.", "opts": [["(Leave.)", "end", ["set", "chief"]]]},
+			}
+		"kwik":
+			return {
+				"start": {"say": "You put the matchbook on the counter.\nClerk:  That's ours. That's my writing inside, too.", "opts": [["Whose number is it?", "k1"]]},
+				"k1": {"say": "Clerk:  Pay phone out front. You asked me for it last night. Said somebody was going to call you on it at six.", "opts": [["Did they?", "k2"]]},
+				"k2": {"say": "Clerk:  It rang at six. You were stood right there looking at it. You let it ring out. Then you walked north up Academy Road, and you left the dog tied to my ice chest.", "opts": [["What time is it now?", "k3", ["know", "Last night the Kwik Shop pay phone rang for you at six. You let it ring. Then you walked up Academy Road without the dog."], ["done", "kwik"]]]},
+				"k3": {"say": "Clerk:  Clock says ten to. It's said ten to all day.", "opts": [["(Leave.)", "end", ["set", "kwik"]]]},
+			}
+	return {}
+
+# story test: godot --path godot -- story <folder>   (plays the three first conversations and the street moment)
+func _storytest(dir: String) -> void:
+	calm = 1e9
+	await _wait(1.5)
+	for id in ["dot", "chief", "kwik"]:
+		var ok := _conv_start(id)
+		var steps := 0
+		var shot := false
+		while not conv.is_empty() and steps < 20:
+			if not shot and (steps == 0 or String(conv.at) == "pk"):
+				await _wait(.3)
+				await RenderingServer.frame_post_draw
+				get_viewport().get_texture().get_image().save_jpg("%s/conv_%s_%d.jpg" % [dir, id, steps], .88)
+				shot = steps > 0
+			_conv_pick(0)
+			steps += 1
+		print("STORY %s: started %s, %d steps, done %s, again %s" % [id, ok, steps, story.has(id), not _conv_nodes(id).is_empty()])
+	print("STORY goals ", notes)
+	print("STORY known ", known.size())
+	_book()
+	book_bg.visible = true
+	await _wait(.3)
+	await RenderingServer.frame_post_draw
+	get_viewport().get_texture().get_image().save_jpg(dir + "/notebook.jpg", .88)
+	book_bg.visible = false
+	var lx := float(M.marks.leones[0]); var lz := float(M.marks.leones[1])
+	player.position = Vector3(lx + 12, hgt(lx + 12, lz - 70) + .5, lz - 70)
+	yaw = PI
+	await _wait(1.0)
+	print("STORY light out ", story.has("light"), " | ", speech.text.left(50))
+	await RenderingServer.frame_post_draw
+	get_viewport().get_texture().get_image().save_jpg(dir + "/light.jpg", .88)
+	get_tree().quit()
+
+# things that happen once, when you reach a place
+func _beats() -> void:
+	if story.has("dot") and not story.has("light") and player.position.y > -40 and drv.is_empty() and player.position.z < float(M.marks.leones[1]) - 55.0:
+		story["light"] = true
+		if blink_mat:
+			blink_mat.emission_energy_multiplier = .05
+			blink_light.light_energy = 0.0
+		speech.text = "Up at the corner the yellow light stops blinking. It does not come back on. Kaia has stopped walking."
+		_effect(["know", "The blinking light at Main and Academy went out as you walked toward it."])
 
 # ---------- you ----------
 var me: Node3D
@@ -3682,9 +3898,9 @@ func _player() -> void:
 	var at: Array = M.marks.leones
 	start = Vector3(float(at[0]) - 9.9, hgt(at[0], at[1]) + .6, float(at[1]) + .85)   # on your feet at your stool
 	player.position = start
-	yaw = -PI / 2
+	yaw = PI / 2 - .45       # looking over your own shoulder at the counter
 	pitch = -.12
-	facing = PI / 2
+	facing = -PI / 2
 	add_child(player)
 
 func _unhandled_input(e: InputEvent) -> void:
@@ -3713,6 +3929,14 @@ func _unhandled_input(e: InputEvent) -> void:
 				while fight[aim].hp <= 0:
 					aim = (aim + step) % fight.size()
 				_show()
+	elif e is InputEventKey and e.pressed and not e.echo and not conv.is_empty():
+		var pick: int = e.physical_keycode - KEY_1
+		if pick >= 0 and pick < 4:
+			_conv_pick(pick)
+	elif e is InputEventKey and e.pressed and not e.echo and e.physical_keycode == KEY_N:
+		_book()
+		book_bg.visible = not book_bg.visible
+		prompt.text = ""
 	elif e is InputEventKey and e.pressed and not e.echo and e.physical_keycode == KEY_F:
 		torch.visible = not torch.visible
 	elif e is InputEventKey and e.pressed and not e.echo and e.physical_keycode == KEY_G:
@@ -3740,12 +3964,15 @@ func _physics_process(dt: float) -> void:
 		return
 	if _fights(dt):
 		return
+	if not conv.is_empty():
+		return                   # you stand still while somebody is talking to you
+	_beats()
 	if chart.visible:
 		chart.queue_redraw()
 	_dog(dt)
 	_doors(dt)
 	if blink_mat:
-		var on := fmod(Time.get_ticks_msec() / 1000.0, 1.3) < .65
+		var on := fmod(Time.get_ticks_msec() / 1000.0, 1.3) < .65 and not story.has("light")
 		blink_mat.emission_energy_multiplier = 4.0 if on else .15
 		blink_light.light_energy = 2.2 if on else 0.0
 	_walkers(dt)

@@ -60,6 +60,8 @@ func _ready() -> void:
 		_fighttest(a[1])
 	elif a.size() > 1 and a[0] == "shot":
 		_shoot(a[1])
+	elif a.size() > 0 and a[0] == "walk":
+		_walktest()
 	elif a.size() > 0 and a[0] == "bench":
 		_bench()
 	else:
@@ -100,8 +102,17 @@ func _ground() -> void:
 	var mi := MeshInstance3D.new()
 	mi.mesh = st.commit()
 	var snow := StandardMaterial3D.new()
-	snow.albedo_color = Color(.87, .9, .96)
 	snow.roughness = .92
+	var at := NoiseTexture2D.new()
+	at.noise = FastNoiseLite.new()
+	at.noise.frequency = .012
+	at.noise.fractal_octaves = 5
+	at.seamless = true
+	var ramp := Gradient.new()
+	ramp.set_color(0, Color(.62, .66, .75))
+	ramp.set_color(1, Color(.95, .96, .99))
+	at.color_ramp = ramp
+	snow.albedo_texture = at
 	var nt := NoiseTexture2D.new()
 	nt.noise = FastNoiseLite.new()
 	nt.noise.frequency = .02
@@ -160,14 +171,50 @@ func _finer() -> void:
 
 # Before anything is built: round off the sharp corners in every road, give each road an even
 # slope along its length, and level the ground under it so snow never pokes up through the tar.
+func _near_seg(e: Vector2, a: Vector2, b: Vector2) -> Array:
+	# closest point to e on the stretch a-b: [distance, how far along 0..1]
+	var ab := b - a
+	var t: float = clamp((e - a).dot(ab) / max(ab.length_squared(), .0001), 0.0, 1.0)
+	return [e.distance_to(a + ab * t), t]
+
 func _road_prep() -> void:
 	var H: Array = M.h
-	var best := {}   # grid corner -> [distance, road height]
-	for r in M.roads:
+	var R: Array = M.roads
+	# 1. a side road that stops short of the road it meets is carried on to that road's middle
+	var joins := []   # [road, at its start?, other road, stretch, how far along]
+	for r in R:
+		for at_start in [true, false]:
+			var P: Array = r.P
+			var e := Vector2(P[0][0], P[0][1]) if at_start else Vector2(P[P.size() - 1][0], P[P.size() - 1][1])
+			var bd := 16.0; var bo: Dictionary = {}; var bi := -1; var bt := 0.0
+			for o in R:
+				if o == r:
+					continue
+				var Q: Array = o.P
+				for i in Q.size() - 1:
+					var a := Vector2(Q[i][0], Q[i][1])
+					if absf(a.x - e.x) > 20 or absf(a.y - e.y) > 20:
+						continue
+					var nd: Array = _near_seg(e, a, Vector2(Q[i + 1][0], Q[i + 1][1]))
+					if nd[0] < bd:
+						bd = nd[0]; bo = o; bi = i; bt = nd[1]
+			if bi < 0:
+				continue
+			var to := Vector2(bo.P[bi][0], bo.P[bi][1]).lerp(Vector2(bo.P[bi + 1][0], bo.P[bi + 1][1]), bt)
+			var steps := int(ceil(bd / 2.3))
+			for k in range(1, steps + 1):
+				var q := e.lerp(to, float(k) / steps)
+				if at_start:
+					P.push_front([q.x, q.y])
+				else:
+					P.append([q.x, q.y])
+			joins.append([r, at_start, bo, bi, bt])
+	# 2. round off the corners and give each road an even slope
+	for r in R:
 		var P: Array = r.P
 		var n := P.size()
 		var pin := {}
-		for o in M.roads:
+		for o in R:
 			if o == r:
 				continue
 			for e in [o.P[0], o.P[o.P.size() - 1]]:
@@ -192,29 +239,65 @@ func _road_prep() -> void:
 			for i in range(1, n - 1):
 				Y[i] = (Z[i - 1] + 2 * Z[i] + Z[i + 1]) / 4
 		r["Y"] = Y
-		for i in n:
-			var gx := int(round((float(P[i][0]) - x0) / G)); var gz := int(round((float(P[i][1]) - z0) / G))
-			for dz in range(-5, 6):
-				for dx in range(-5, 6):
-					var cx := gx + dx; var cz := gz + dz
-					if cx < 0 or cz < 0 or cx >= nx or cz >= nz:
-						continue
-					var d := Vector2(x0 + cx * G - float(P[i][0]), z0 + cz * G - float(P[i][1])).length()
+	# 3. where a road meets another it comes in at that road's height
+	for j in joins:
+		var Y: Array = j[0].Y
+		var oy: Array = j[2].Y
+		var i: int = min(int(j[3]), oy.size() - 2)
+		var yt: float = lerp(float(oy[i]), float(oy[i + 1]), float(j[4])) - .015
+		var n := Y.size()
+		for k in min(12, n):
+			var idx: int = k if j[1] else n - 1 - k
+			Y[idx] = lerp(yt, float(Y[idx]), smoothstep(0.0, 1.0, k / 12.0))
+	# 4. the ground is brought up flush with the road, so there is no ledge to catch on
+	var best := {}   # grid corner -> [distance, road height]
+	for r in R:
+		var P: Array = r.P
+		var Y: Array = r.Y
+		for i in P.size() - 1:
+			var a := Vector2(P[i][0], P[i][1]); var b := Vector2(P[i + 1][0], P[i + 1][1])
+			var gx0 := int(floor((min(a.x, b.x) - 20 - x0) / G)); var gx1 := int(ceil((max(a.x, b.x) + 20 - x0) / G))
+			var gz0 := int(floor((min(a.y, b.y) - 20 - z0) / G)); var gz1 := int(ceil((max(a.y, b.y) + 20 - z0) / G))
+			for cz in range(max(gz0, 0), min(gz1, nz - 1) + 1):
+				for cx in range(max(gx0, 0), min(gx1, nx - 1) + 1):
+					var nd: Array = _near_seg(Vector2(x0 + cx * G, z0 + cz * G), a, b)
 					var key := cz * nx + cx
-					if not best.has(key) or d < best[key][0]:
-						best[key] = [d, Y[i]]
+					if not best.has(key) or nd[0] < best[key][0]:
+						best[key] = [nd[0], lerp(float(Y[i]), float(Y[i + 1]), float(nd[1]))]
 	for key in best:
 		var d: float = best[key][0]
-		# level out to the road's edge, then ease back into the natural ground over 14 m
-		var k: float = smoothstep(20.0, 6.0, d)
-		H[key] = lerp(float(H[key]), float(best[key][1]) - .2, k)
+		var k: float = smoothstep(20.0, 7.0, d)
+		H[key] = lerp(float(H[key]), float(best[key][1]) - .04, k)
+
+func _road_tex() -> ImageTexture:
+	# wet tar with slush: clear tyre tracks, snow along the edges and down the middle
+	var W := 128; var L := 512
+	var img := Image.create(W, L, true, Image.FORMAT_RGB8)
+	var nz1 := FastNoiseLite.new(); nz1.frequency = .9; nz1.seed = 3
+	var nz2 := FastNoiseLite.new(); nz2.frequency = .35; nz2.seed = 8
+	for y in L:
+		var th := TAU * y / L
+		var cy := cos(th) * 6.0; var sy := sin(th) * 6.0   # round a circle, so the strip repeats without a seam
+		for x in W:
+			var u := x / float(W - 1)
+			var grain: float = nz1.get_noise_3d(x * .6, cy * 9, sy * 9)
+			var drift: float = nz2.get_noise_3d(u * 5.0, cy, sy)
+			var sn := smoothstep(.16, .02, u) + smoothstep(.84, .98, u)
+			sn += .55 * exp(-pow((u - .5) / .05, 2))
+			sn += .28 * exp(-pow((u - .25) / .045, 2)) + .28 * exp(-pow((u - .75) / .045, 2))
+			sn = clamp(sn + drift * .45 - .05, 0.0, 1.0)
+			var tar := Color(.085, .087, .095) * (1.0 + grain * .35)
+			var slush := Color(.56, .6, .67) * (1.0 + grain * .08)
+			img.set_pixel(x, y, tar.lerp(slush, sn))
+	img.generate_mipmaps()
+	return ImageTexture.create_from_image(img)
 
 func _roads() -> void:
 	var tar := StandardMaterial3D.new()
-	tar.albedo_color = Color(.09, .09, .1)
-	tar.roughness = .7
+	tar.albedo_texture = _road_tex()
+	tar.roughness = .55
 	var bank := StandardMaterial3D.new()
-	bank.albedo_color = Color(.8, .83, .9)
+	bank.albedo_color = Color(.6, .64, .72)
 	bank.roughness = .95
 	for r in M.roads:
 		var P: Array = r.P
@@ -225,6 +308,7 @@ func _roads() -> void:
 		sb.begin(Mesh.PRIMITIVE_TRIANGLES)
 		var n := 0
 		var m := 0
+		var run := 0.0
 		for i in P.size():
 			var p := Vector2(P[i][0], P[i][1])
 			var q := Vector2(P[min(i + 1, P.size() - 1)][0], P[min(i + 1, P.size() - 1)][1])
@@ -232,34 +316,31 @@ func _roads() -> void:
 			var d := (q - o).normalized()
 			var s := Vector2(-d.y, d.x)
 			var y: float = r.Y[i]
-			st.set_normal(Vector3.UP); st.add_vertex(Vector3(p.x + s.x * w, y, p.y + s.y * w))
-			st.set_normal(Vector3.UP); st.add_vertex(Vector3(p.x - s.x * w, y, p.y - s.y * w))
+			run += p.distance_to(o)
+			st.set_normal(Vector3.UP); st.set_uv(Vector2(0, run / 24.0)); st.add_vertex(Vector3(p.x + s.x * w, y, p.y + s.y * w))
+			st.set_normal(Vector3.UP); st.set_uv(Vector2(1, run / 24.0)); st.add_vertex(Vector3(p.x - s.x * w, y, p.y - s.y * w))
 			if i > 0:
 				st.add_index(n - 2); st.add_index(n - 1); st.add_index(n)
 				st.add_index(n - 1); st.add_index(n + 1); st.add_index(n)
 			n += 2
-			# ploughed snowbanks either side
+			# a flat skirt of slush from the edge of the tar down into the snow; nothing stands up
 			for e in [-1.0, 1.0]:
-				var a := Vector3(p.x + s.x * (w - .1) * e, y - .05, p.y + s.y * (w - .1) * e)
-				var b := Vector3(p.x + s.x * (w + .7) * e, y + (.1 if i > 2 and i < P.size() - 3 else -.05), p.y + s.y * (w + .7) * e)
-				var c := Vector3(p.x + s.x * (w + 1.8) * e, hgt(p.x + s.x * (w + 1.8) * e, p.y + s.y * (w + 1.8) * e) - .05, p.y + s.y * (w + 1.8) * e)
-				sb.add_vertex(a); sb.add_vertex(b); sb.add_vertex(c)
+				var a := Vector3(p.x + s.x * (w - .05) * e, y - .005, p.y + s.y * (w - .05) * e)
+				var c := Vector3(p.x + s.x * (w + 1.6) * e, hgt(p.x + s.x * (w + 1.6) * e, p.y + s.y * (w + 1.6) * e) - .03, p.y + s.y * (w + 1.6) * e)
+				sb.set_normal(Vector3.UP); sb.add_vertex(a)
+				sb.set_normal(Vector3.UP); sb.add_vertex(c)
 			if i > 0:
 				for e in 2:
-					var k := m + e * 3
-					var f := e == 0
-					for t in [[k - 6, k - 5, k], [k - 5, k + 1, k], [k - 5, k - 4, k + 1], [k - 4, k + 2, k + 1]]:
-						if f:
-							sb.add_index(t[0]); sb.add_index(t[1]); sb.add_index(t[2])
-						else:
-							sb.add_index(t[0]); sb.add_index(t[2]); sb.add_index(t[1])
-			m += 6
+					var k := m + e * 2
+					if e == 0:
+						sb.add_index(k - 4); sb.add_index(k - 3); sb.add_index(k); sb.add_index(k - 3); sb.add_index(k + 1); sb.add_index(k)
+					else:
+						sb.add_index(k - 4); sb.add_index(k); sb.add_index(k - 3); sb.add_index(k - 3); sb.add_index(k); sb.add_index(k + 1)
+			m += 4
 		var mi := MeshInstance3D.new()
 		mi.mesh = st.commit()
 		mi.material_override = tar
 		add_child(mi)
-		mi.create_trimesh_collision()
-		sb.generate_normals()
 		var bi := MeshInstance3D.new()
 		bi.mesh = sb.commit()
 		bi.material_override = bank
@@ -296,6 +377,9 @@ func _fit(kind: String) -> Node3D:
 	holder.set_meta("size", bb.size * s)
 	return holder
 
+const KNOCK := ["You knock. The television inside goes quiet. Nobody comes.", "A porch light, a wreath, a locked door. Somebody inside says \"not tonight\" to somebody else.", "Locked. A dog barks once behind the door and is hushed.", "You knock. A curtain moves upstairs. That is all.", "The door is locked. Supper is on the table inside, four places set, three chairs."]
+const EMPTY := ["Locked. No tracks on the steps but yours.", "Dark. The mailbox is full.", "Locked. Frost on the inside of the glass.", "Nobody home. The snow shovel has frozen to the porch."]
+
 func _houses() -> void:
 	var pickA := ["farm", "subu", "blue", "amer"]
 	var pickB := ["amer", "blue", "ranch", "farm"]
@@ -323,6 +407,8 @@ func _houses() -> void:
 		cs.position.y = sz.y / 2
 		body.add_child(cs)
 		n.add_child(body)
+		var dp: float = (sz.z if absf(float(n.get_meta("turn"))) < .1 else sz.x) / 2 + .5
+		doors.append([n.position + Vector3(sin(ry), 0, cos(ry)) * dp, KNOCK[i % KNOCK.size()] if int(h[7]) == 1 else EMPTY[i % EMPTY.size()]])
 		if int(h[7]) == 1:
 			# somebody is home: a porch light
 			var l := OmniLight3D.new()
@@ -352,7 +438,7 @@ func _diner() -> void:
 	snow.roughness = .95
 	for m: MeshInstance3D in d.find_children("*", "MeshInstance3D", true, false):
 		var n := String(m.name)
-		if n.begins_with("Bush") or n.begins_with("Background_Trees") or n.begins_with("Trees") or n.begins_with("Grass") or n.begins_with("Fences") or n.begins_with("Moss") or n.begins_with("Plants") or n.begins_with("guard_rails") or n.begins_with("Sewer") or n == "Asphalt_Asphalt_0" or n.begins_with("Lines"):
+		if n.begins_with("Bush") or n.begins_with("Background_Trees") or n.begins_with("Trees") or n.begins_with("Grass") or n.begins_with("Fences") or n.begins_with("Moss") or n.begins_with("Plants") or n.begins_with("guard_rails") or n.begins_with("Sewer") or n.begins_with("Asphalt_Asphalt") or n.begins_with("Asphalt_02") or n.begins_with("Lines"):
 			m.visible = false
 			continue
 		if n.contains("Roof_tiles"):
@@ -385,7 +471,7 @@ func _diner() -> void:
 		elif n.contains("Emissor"):
 			_glow(m, Color(1, .15, .1), 5.0)
 			_lamp(c + Vector3(.6, 0, 0), Color(1, .2, .12), 1.2, 9.0, false)
-		if not n.begins_with("Door_") and box.size.length() > .5:
+		if not n.begins_with("Door_") and not n.begins_with("Glass_05") and not n.begins_with("Entry_") and box.size.length() > .5:
 			m.create_trimesh_collision()
 
 func _lamp(p: Vector3, col: Color, e: float, r: float, shadow: bool) -> void:
@@ -434,7 +520,73 @@ func _fire_station() -> void:
 	_lamp(holder.position + Vector3(9, 3.4, 6), Color(1, .8, .55), 1.2, 12, false)
 
 # ---------- Main Street ----------
-func _building(kind: String, x: float, z: float, ry: float, height: float, sign: String) -> void:
+# painted boards: board colour, letter colour, typefaces to try, slanted
+const STYLE := [
+	[Color(.05, .05, .06), Color(.86, .69, .32), ["Copperplate", "Baskerville", "Georgia"], false],
+	[Color(.36, .08, .06), Color(.93, .88, .74), ["Baskerville", "Georgia"], false],
+	[Color(.86, .85, .8), Color(.1, .16, .36), ["Snell Roundhand", "Apple Chancery", "Georgia"], true],
+	[Color(.06, .19, .12), Color(.86, .69, .32), ["Bodoni 72", "Didot", "Georgia"], false],
+	[Color(.33, .32, .3), Color(.9, .9, .87), ["American Typewriter", "Courier New"], false],
+	[Color(.07, .11, .24), Color(.92, .92, .9), ["Rockwell", "Georgia"], false],
+]
+var doors: Array = []   # [where, what happens when you try it]
+
+func _mat(col: Color, glow := 0.0) -> StandardMaterial3D:
+	var m := StandardMaterial3D.new()
+	m.albedo_color = col
+	m.roughness = .85
+	if glow > 0:
+		m.emission_enabled = true
+		m.emission = col
+		m.emission_energy_multiplier = glow
+	return m
+
+func _box(parent: Node3D, size: Vector3, pos: Vector3, col: Color, glow := 0.0) -> MeshInstance3D:
+	var mi := MeshInstance3D.new()
+	var bm := BoxMesh.new()
+	bm.size = size
+	mi.mesh = bm
+	mi.material_override = _mat(col, glow)
+	mi.position = pos
+	parent.add_child(mi)
+	return mi
+
+func _text(parent: Node3D, txt: String, pos: Vector3, px: int, col: Color, faces: Array = [], slant := false) -> Label3D:
+	var t := Label3D.new()
+	t.text = txt
+	t.font_size = px
+	t.pixel_size = .005
+	t.modulate = col
+	t.outline_size = 0
+	var f := SystemFont.new()
+	f.font_names = PackedStringArray(faces if not faces.is_empty() else ["Georgia"])
+	f.font_italic = slant
+	f.font_weight = 700
+	t.font = f
+	t.position = pos
+	parent.add_child(t)
+	return t
+
+# a painted wooden signboard with a framed edge, a name and a smaller line under it
+func _board(pos: Vector3, ry: float, title: String, sub: String, st: int) -> void:
+	var S: Array = STYLE[st]
+	var root := Node3D.new()
+	root.position = pos
+	root.rotation.y = ry
+	add_child(root)
+	var big := 120 if title.length() < 16 else 96
+	var t := _text(root, title, Vector3(0, .16 if sub != "" else 0.0, .06), big, S[1], S[2], S[3])
+	var wide: float = max(t.font.get_string_size(title, HORIZONTAL_ALIGNMENT_LEFT, -1, big).x * .005, title.length() * .2)
+	var tall := 1.25 if sub != "" else .9
+	if sub != "":
+		var u := _text(root, sub, Vector3(0, -.36, .06), 44, S[1], ["Georgia"], true)
+		wide = max(wide, u.font.get_string_size(sub, HORIZONTAL_ALIGNMENT_LEFT, -1, 44).x * .005)
+	var edge: Color = S[1] * .7
+	edge.a = 1
+	_box(root, Vector3(wide + .8, tall, .08), Vector3.ZERO, S[0])
+	_box(root, Vector3(wide + .95, tall + .15, .05), Vector3(0, 0, -.03), edge)
+
+func _building(kind: String, x: float, z: float, ry: float, height: float, sign: Array) -> void:
 	var n := _fit(kind)
 	var sz: Vector3 = n.get_meta("size")
 	var k := height / sz.y
@@ -455,42 +607,90 @@ func _building(kind: String, x: float, z: float, ry: float, height: float, sign:
 	cs.position.y = sz.y / k / 2
 	body.add_child(cs)
 	n.add_child(body)
-	if sign != "":
-		var t := Label3D.new()
-		t.text = sign
-		t.font_size = 96
-		t.pixel_size = .006
-		t.modulate = Color(1, .92, .75)
-		t.outline_size = 18
-		t.outline_modulate = Color(.1, .05, .03)
-		t.position = n.position + front * (depth / 2 + .25) + Vector3(0, 3.3, 0)
-		t.rotation.y = ry
-		add_child(t)
+	if not sign.is_empty():
+		_board(n.position + front * (depth / 2 + .3) + Vector3(0, 3.4, 0), ry, sign[0], sign[1], sign[2])
+		doors.append([n.position + front * (depth / 2 + .5), sign[3]])
 	_lamp(n.position + front * (depth / 2 + 1.5) + Vector3(0, 3.0, 0), Color(1, .8, .55), 1.3, 9.0, false)
 
 func _downtown() -> void:
 	var mk: Dictionary = M.marks
 	var E := -PI / 2   # faces west, toward the road, for buildings on the east side
 	var W := PI / 2
-	_building("amer", mk.police[0], mk.police[1], W, 6.5, "MONMOUTH POLICE")
-	_building("brick", mk.store[0], mk.store[1], E, 8.5, "GENERAL STORE")
-	_building("blue", mk.bakery[0], mk.bakery[1], E, 7.0, "APPLE VALLEY BAKERY")
-	_building("brick", mk.townoff[0], mk.townoff[1], E, 7.5, "MONMOUTH TOWN OFFICE")
-	_building("farm", mk.home.x, mk.home.z, E, 7.6, "")
+	_building("amer", mk.police[0], mk.police[1], W, 6.5, ["MONMOUTH POLICE", "Ring the bell after dark. Wait on the step.", 0, "Locked. Inside, a radio reads out plate numbers to an empty room."])
+	_building("brick", mk.store[0], mk.store[1], E, 8.5, ["Monmouth General Store", "Dry goods · Bait · Shells · Since 1848", 1, "Closed. The sign says BACK IN 5 MINUTES. The ink has faded."])
+	_building("blue", mk.bakery[0], mk.bakery[1], E, 7.0, ["Apple Valley Bakery", "Bread at six. Gone by seven.", 2, "Locked. The ovens are on. You can smell bread that nobody is baking."])
+	_building("brick", mk.townoff[0], mk.townoff[1], E, 7.5, ["TOWN OF MONMOUTH", "Incorporated 1792 · Town Office", 3, "Locked. A notice on the glass: TOWN MEETING POSTPONED UNTIL WE ARE ALL HERE."])
+	_building("farm", mk.home.x, mk.home.z, E, 7.6, [])
+	doors.append([Vector3(float(mk.home.door[0]), hgt(mk.home.door[0], mk.home.door[1]), float(mk.home.door[1])), "264 Academy Road. Your hand knows this doorknob. The key is not in any of your pockets."])
 	# stand-ins until each of these gets its own model
-	_building("brick", mk.cumston[0], mk.cumston[1], E, 12.0, "CUMSTON HALL")
-	_building("subu", mk.kwik.x, mk.kwik.z, W, 5.0, "KWIK SHOP")
-	_building("brick", M.sites.academy.x, M.sites.academy.z, W, 9.0, "MONMOUTH ACADEMY")
-	_building("brick", M.sites.north.x, M.sites.north.z, 0.0, 15.0, "TEX TECH")
+	_building("brick", mk.cumston[0], mk.cumston[1], E, 12.0, ["CUMSTON HALL", "Library · Theater · 1900", 3, "The big doors are chained. Somebody is practising scales inside, one note at a time."])
+	_building("brick", M.sites.academy.x, M.sites.academy.z, W, 9.0, ["MONMOUTH ACADEMY", "Closed for the storm. Go home.", 5, "Locked. The gym lights are on. A ball bounces, once, and stops."])
+	_building("brick", M.sites.north.x, M.sites.north.z, 0.0, 15.0, ["TEX TECH", "Third shift only. No visitors.", 4, "A time clock ticks behind the door. Your card is not in the rack. There is a gap where one was."])
+	_kwik()
+
+# the Kwik Shop, from Seth's photo: a low tan store under a dark shingle roof, ice chest, gas sign on a pole
+func _kwik() -> void:
+	var k: Dictionary = M.marks.kwik
+	var root := Node3D.new()
+	root.position = Vector3(float(k.x), hgt(k.x, k.z) - .05, float(k.z))
+	add_child(root)
+	_keep_clear(k.x, k.z, 14.0)
+	var tan := Color(.43, .37, .3)
+	_box(root, Vector3(15, 3, 8), Vector3(0, 1.5, 0), tan)
+	_box(root, Vector3(15.7, 1.25, 8.7), Vector3(0, 3.45, 0), Color(.17, .16, .17))      # shingle band
+	_box(root, Vector3(15.5, .18, 8.5), Vector3(0, 4.15, 0), Color(.86, .89, .95))        # snow on the roof
+	_box(root, Vector3(6, 2.2, 5), Vector3(5.5, 4.6, -1), Color(.4, .35, .3))             # the house part behind
+	_box(root, Vector3(6.4, .2, 5.4), Vector3(5.5, 5.8, -1), Color(.86, .89, .95))
+	for wx in [-3.2, 4.2]:
+		_box(root, Vector3(1.9, 1.25, .08), Vector3(wx, 1.65, 4.0), Color(1, .86, .6), 1.4)   # lit windows
+		_box(root, Vector3(2.1, .12, .2), Vector3(wx, .98, 4.05), Color(.8, .8, .78))
+	_box(root, Vector3(1.15, 2.15, .08), Vector3(.6, 1.08, 4.0), Color(.16, .13, .12))    # door
+	_box(root, Vector3(.7, .9, .1), Vector3(.6, 1.5, 4.01), Color(.9, .8, .55), .9)
+		# signs along the roof edge
+	_box(root, Vector3(2.3, .85, .08), Vector3(-5.2, 3.5, 4.38), Color(.62, .08, .08))
+	_text(root, "COLD SODA", Vector3(-5.2, 3.5, 4.44), 72, Color(.95, .93, .9), ["Brush Script MT", "Georgia"], true)
+	_box(root, Vector3(4.6, .85, .08), Vector3(-1.2, 3.5, 4.38), Color(.84, .82, .74))
+	_text(root, "KWIK SHOP", Vector3(-1.2, 3.5, 4.44), 120, Color(.1, .1, .1), ["Rockwell", "Georgia"])
+	_board(root.position + Vector3(-1.2, 2.55, 4.1), 0.0, "Beer · Bait · Night crawlers", "", 4)
+	_box(root, Vector3(2.3, .85, .08), Vector3(5.0, 3.5, 4.38), Color(.62, .08, .08))
+	_text(root, "COLD SODA", Vector3(5.0, 3.5, 4.44), 72, Color(.95, .93, .9), ["Brush Script MT", "Georgia"], true)
+	# ice chest
+	_box(root, Vector3(1.5, 1.55, .9), Vector3(-5.6, .78, 4.6), Color(.86, .87, .88))
+	_text(root, "ICE", Vector3(-5.6, 1.1, 5.07), 90, Color(.15, .25, .6), ["Rockwell", "Georgia"])
+	# the gas sign and one pump, out by the road
+	_box(root, Vector3(.2, 6.4, .2), Vector3(6.6, 3.2, 9.5), Color(.8, .8, .78))
+	_box(root, Vector3(2.9, 1.7, .18), Vector3(6.6, 6.3, 9.5), Color(.88, .87, .82))
+	_box(root, Vector3(1.6, 1.7, .16), Vector3(6.6, 3.7, 9.5), Color(.55, .07, .07))
+	for side in [1.0, -1.0]:
+		var gs := _text(root, "KENNEBEC\nGAS", Vector3(6.6, 6.3, 9.5 + .1 * side), 80, Color(.62, .08, .08), ["Rockwell", "Georgia"])
+		var pr := _text(root, "REG\n1.09\nSUPER\n1.21", Vector3(6.6, 3.7, 9.5 + .09 * side), 64, Color(.95, .93, .88), ["Helvetica", "Arial"])
+		gs.line_spacing = -14
+		if side < 0:
+			gs.rotation.y = PI; pr.rotation.y = PI
+	_box(root, Vector3(.75, 1.6, .5), Vector3(4.0, .8, 9.5), Color(.85, .85, .83))
+	_box(root, Vector3(.8, .35, .55), Vector3(4.0, 1.75, 9.5), Color(.6, .08, .08))
+	_box(root, Vector3(2.2, .16, 1.2), Vector3(3.2, .08, 9.5), Color(.5, .5, .5))
+	var body := StaticBody3D.new()
+	for c in [[Vector3(15, 4.2, 8), Vector3(0, 2.1, 0)], [Vector3(1.5, 1.55, .9), Vector3(-5.6, .78, 4.6)], [Vector3(.75, 1.7, .5), Vector3(4.0, .85, 9.5)], [Vector3(.25, 6, .25), Vector3(6.6, 3, 9.5)]]:
+		var cs := CollisionShape3D.new()
+		var bs := BoxShape3D.new()
+		bs.size = c[0]
+		cs.shape = bs
+		cs.position = c[1]
+		body.add_child(cs)
+	root.add_child(body)
+	_lamp(root.position + Vector3(.6, 3.0, 6.0), Color(1, .84, .6), 1.8, 13.0, true)
+	_lamp(root.position + Vector3(6.6, 5.2, 10.6), Color(1, .9, .8), 1.0, 9.0, false)
+	doors.append([root.position + Vector3(.6, 0, 4.6), "The bell over the door rings. Nobody at the register. The coffee pot is full and still hot."])
 
 # ---------- parked cars ----------
-const CAR := [["fh80", 5.0, PI, "Bodycolor"], ["pick80", 5.0, PI / 2, ""], ["shvan", 5.3, PI, "Body"], ["fh80", 5.0, PI, "Bodycolor"]]
+const CAR := [["fh80", 5.0, PI, "Bodycolor"], ["light", 5.2, PI, "krmlghtbdy85_body"], ["shvan", 5.3, PI, "Body"], ["fhsw", 5.1, PI, "Body"], ["nego", 5.5, 0.0, "bodycolour"]]
 var paints := {}
 
 func _cars() -> void:
 	var i := 0
 	for c in M.parked:
-		var k: Array = CAR[(i * 5 + 1) % 4]
+		var k: Array = CAR[(i * 3 + 1) % 5]
 		i += 1
 		var n: Node3D = load("res://assets/cars/%s.glb" % k[0]).instantiate()
 		var holder := CharacterBody3D.new()
@@ -511,7 +711,7 @@ func _cars() -> void:
 		turn.rotation.y = k[2]
 		holder.add_child(turn)
 		var x := float(c[0]); var z := float(c[1])
-		holder.position = Vector3(x, hgt(x, z) + .08, z)
+		holder.position = Vector3(x, hgt(x, z) + .05, z)
 		holder.rotation.y = float(c[2])
 		var col := Color(String(c[3]))
 		for m: MeshInstance3D in ms:
@@ -524,8 +724,8 @@ func _cars() -> void:
 					if not paints.has(col):
 						var p: StandardMaterial3D = mt.duplicate()
 						p.albedo_color = col
-						p.metallic = .5
-						p.roughness = .35
+						p.metallic = .25
+						p.roughness = .5
 						paints[col] = p
 					m.set_surface_override_material(si, paints[col])
 		var cs := CollisionShape3D.new()
@@ -767,10 +967,10 @@ func _street_lights() -> void:
 func _sky() -> void:
 	var en := Environment.new()
 	en.background_mode = Environment.BG_COLOR
-	en.background_color = Color(.1, .12, .16)
+	en.background_color = Color(.15, .175, .215)
 	en.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
-	en.ambient_light_color = Color(.35, .45, .7)
-	en.ambient_light_energy = .3
+	en.ambient_light_color = Color(.5, .56, .72)
+	en.ambient_light_energy = .5
 	en.tonemap_mode = Environment.TONE_MAPPER_FILMIC
 	en.tonemap_exposure = .9
 	en.glow_enabled = true
@@ -778,7 +978,7 @@ func _sky() -> void:
 	en.glow_bloom = .08
 	en.fog_enabled = true
 	# thick snow fog: you see about a block, the rest of town is out there somewhere
-	en.fog_light_color = Color(.1, .12, .16)
+	en.fog_light_color = Color(.15, .175, .215)
 	en.fog_density = .032
 	en.adjustment_enabled = true
 	en.adjustment_saturation = .85
@@ -1252,8 +1452,8 @@ func _townies() -> void:
 	_pickup(float(mk.dump.x) + 6, float(mk.dump.z) - 5, "sawed-off duck gun", "Somebody's grandfather's duck gun, shortened in a vice. Six shells.", func():
 		guns.append("saw")
 		bag.shells += 6)
-	_pickup(float(mk.kwik.x) + 5, float(mk.kwik.z) + 4, "empty bottles", "Three empties from the returnables bin. Good for throwing.", func(): bag.bottles += 3)
-	_pickup(float(mk.kwik.x) + 7, float(mk.kwik.z) + 1, "Italian sandwiches", "Three Italians in wax paper, still good in this cold.", func(): bag.food += 3)
+	_pickup(float(mk.kwik.x) - 3.5, float(mk.kwik.z) + 5.6, "empty bottles", "Three empties from the returnables bin. Good for throwing.", func(): bag.bottles += 3)
+	_pickup(float(mk.kwik.x) + 6.5, float(mk.kwik.z) + 5.6, "Italian sandwiches", "Three Italians in wax paper, still good in this cold.", func(): bag.food += 3)
 	_pickup(float(mk.police[0]) + 8, float(mk.police[1]) - 3, "box of cartridges", "Twelve rounds, left on the station step.", func(): bag.rounds += 12)
 	torch = SpotLight3D.new()
 	torch.position = Vector3(0, 1.35, .3)
@@ -1611,7 +1811,11 @@ func _talk() -> void:
 	if near < 0:
 		var c := _near_car()
 		var pk := _near_pickup()
-		prompt.text = "E   Take the " + pk.name if not pk.is_empty() else ("E   Get in" if not c.is_empty() else "")
+		var dr := -1
+		for i in doors.size():
+			if Vector2(doors[i][0].x - player.position.x, doors[i][0].z - player.position.z).length() < 1.7:
+				dr = i
+		prompt.text = "E   Take the " + pk.name if not pk.is_empty() else ("E   Get in" if not c.is_empty() else ("E   Try the door" if dr >= 0 else ""))
 		if _e_down():
 			if not pk.is_empty():
 				pk.take.call()
@@ -1620,6 +1824,8 @@ func _talk() -> void:
 				pickups.erase(pk)
 			elif not c.is_empty():
 				_get_in(c)
+			elif dr >= 0:
+				speech.text = doors[dr][1]
 		if talking >= 0:
 			folk[talking][0].get_child(1).get_meta("ap").play("m/idle", .3)
 			talking = -1
@@ -1656,6 +1862,8 @@ func _player() -> void:
 	cs.shape = cap
 	cs.position.y = .85
 	player.add_child(cs)
+	player.floor_snap_length = .5
+	player.floor_max_angle = deg_to_rad(55)
 	me = _person(Color.WHITE)
 	player.add_child(me)
 	# the camera rides on an arm behind the shoulder and shortens when a wall is in the way
@@ -1745,8 +1953,16 @@ func _physics_process(dt: float) -> void:
 	if Input.is_physical_key_pressed(KEY_A): v.x -= 1
 	if Input.is_physical_key_pressed(KEY_D): v.x += 1
 	var run := Input.is_physical_key_pressed(KEY_SHIFT)
+	if auto != Vector3.ZERO:
+		v = auto.rotated(Vector3.UP, -yaw)
 	v = v.normalized().rotated(Vector3.UP, yaw) * (5.2 if run else 1.8)
 	player.velocity = Vector3(v.x, player.velocity.y - 14 * dt, v.z)
+	# step over kerbs, door sills and porch steps instead of stopping dead against them
+	if v.length() > .2 and player.is_on_floor():
+		var ahead := Vector3(v.x, 0, v.z).normalized() * .3
+		if player.test_move(player.global_transform, ahead) and not player.test_move(player.global_transform.translated(Vector3(0, .45, 0)), ahead):
+			player.position.y += .45
+			player.velocity.y = 0
 	player.move_and_slide()
 	var ap: AnimationPlayer = me.get_meta("ap")
 	var want := "m/idle"
@@ -1761,6 +1977,39 @@ func _physics_process(dt: float) -> void:
 	pivot.rotation = Vector3(pitch, yaw, 0)
 	flakes.global_position = player.global_position + Vector3(0, 11, 0)
 	_talk()
+
+# walking test: godot --path godot -- walk   (walks across roads and lots and reports where it got stuck)
+var auto := Vector3.ZERO
+func _walktest() -> void:
+	get_window().always_on_top = true
+	Engine.physics_ticks_per_second = 480   # same 1/60 s steps, eight times as many a second
+	Engine.max_physics_steps_per_frame = 16
+	Engine.time_scale = 8.0
+	var L: Array = M.marks.leones
+	var lx := float(L[0]); var lz := float(L[1])
+	calm = 1e9
+	var routes := [["out of Leone's front door", Vector3(lx - 7, 0, lz - .59), Vector3(lx + 4, 0, lz - .59)], ["Leone's door to Main St", Vector3(lx - 3.5, 0, lz - .59), Vector3(lx + 22, 0, lz - 4)], ["Main St into Leone's lot", Vector3(lx + 22, 0, lz + 9), Vector3(lx + 2, 0, lz + 9)], ["police step", Vector3(lx + 20, 0, float(M.marks.police[1]) + 1), Vector3(float(M.marks.police[0]) + 7.5, 0, float(M.marks.police[1]) + 1)]]
+	for ri in [1, 10, 3, 13, 9, 0, 4]:
+		var P: Array = M.roads[ri].P
+		for f in [.25, .6]:
+			var i := int(P.size() * f)
+			var p := Vector2(P[i][0], P[i][1]); var d := (Vector2(P[i + 1][0], P[i + 1][1]) - p).normalized()
+			var s := Vector2(-d.y, d.x) * 16
+			routes.append(["across road %d" % ri, Vector3(p.x + s.x, 0, p.y + s.y), Vector3(p.x - s.x, 0, p.y - s.y)])
+	for r in routes:
+		var a: Vector3 = r[1]; var b: Vector3 = r[2]
+		a.y = hgt(a.x, a.z) + .5
+		player.position = a
+		player.velocity = Vector3.ZERO
+		auto = Vector3(b.x - a.x, 0, b.z - a.z).normalized()
+		var need := Vector2(b.x - a.x, b.z - a.z).length()
+		var t := 0.0
+		while t < need / 1.8 + 2 and Vector2(player.position.x - a.x, player.position.z - a.z).length() < need:
+			await get_tree().physics_frame
+			t += 1.0 / 60
+		var went := Vector2(player.position.x - a.x, player.position.z - a.z).length()
+		print("WALK %s: %.1f of %.1f m %s" % [r[0], went, need, "ok" if went > need - .5 else "STUCK at %.1f %.1f" % [player.position.x, player.position.z]])
+	get_tree().quit()
 
 # test pictures: godot --path godot -- shot <folder>
 func _shoot(dir: String) -> void:
@@ -1781,11 +2030,22 @@ func _shoot(dir: String) -> void:
 		["road_side", Vector3(-700, 2.2, 232), Vector3(-670, 0, 300)],
 		["you", Vector3(lx + 20.5, 1.5, lz + 8.5), Vector3(lx + 17, 1.1, lz + 6)],
 		["chief", Vector3(lx + 17, 1.6, lz - 24), Vector3(float(M.marks.police[0]) + 10.5, 1.2, float(M.marks.police[1]) + 2)],
+		["door_out", Vector3(lx + 1.5, 1.5, lz + 1.5), Vector3(lx - 5, 1.0, lz - .6)],
+		["door_side", Vector3(lx - 2.5, 1.2, lz - 5.5), Vector3(lx - 3.2, .6, lz - .6)],
+		["door_in", Vector3(lx - 7.5, 1.5, lz - .6), Vector3(lx, .8, lz - .6)],
+		["kwik", Vector3(float(M.marks.kwik.x) + 5, 1.7, float(M.marks.kwik.z) + 21), Vector3(float(M.marks.kwik.x), 2.6, float(M.marks.kwik.z))],
+		["car2", Vector3(-643.5, 1.4, 497), Vector3(-650.5, .7, 492)],
+		["car3", Vector3(-646, 1.4, 425), Vector3(-650.5, .7, 431)],
+		["store", Vector3(float(M.marks.store[0]) - 13, 1.7, float(M.marks.store[1]) + 5), Vector3(float(M.marks.store[0]), 3.2, float(M.marks.store[1]))],
+		["bakery", Vector3(float(M.marks.bakery[0]) - 12, 1.7, float(M.marks.bakery[1]) - 5), Vector3(float(M.marks.bakery[0]), 3.2, float(M.marks.bakery[1]))],
 		["shops", Vector3(lx + 14, 1.7, lz + 30), Vector3(float(M.marks.townoff[0]), 3, float(M.marks.townoff[1]))],
 	]
 	cam.get_parent().remove_child(cam)
 	add_child(cam)
+	var only := OS.get_cmdline_user_args()
 	for s in views:
+		if only.size() > 2 and not String(s[0]).begins_with(only[2]):
+			continue
 		var p: Vector3 = s[1]
 		var t: Vector3 = s[2]
 		cam.global_position = Vector3(p.x, hgt(p.x, p.z) + p.y, p.z)
@@ -1813,7 +2073,7 @@ func _top(dir: String) -> void:
 	add_child(cam)
 	cam.projection = Camera3D.PROJECTION_ORTHOGONAL
 	cam.far = 600
-	for v in [["downtown", -650, 440, 300], ["north", -600, 150, 520], ["east", -330, 380, 520], ["south", -640, 650, 420], ["close", -650, 440, 110]]:
+	for v in [["diner", -650, 440, 90], ["kwik", -650, 330, 90], ["downtown", -650, 440, 300], ["north", -600, 150, 520], ["east", -330, 380, 520], ["south", -640, 650, 420], ["close", -650, 440, 110]]:
 		cam.size = v[3]
 		cam.global_position = Vector3(v[1], 250, v[2])
 		cam.rotation = Vector3(-PI / 2, 0, 0)

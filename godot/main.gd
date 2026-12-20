@@ -381,6 +381,40 @@ func _fit(kind: String) -> Node3D:
 	holder.set_meta("size", bb.size * s)
 	return holder
 
+var smoke_pm: ParticleProcessMaterial
+var smoke_quad: QuadMesh
+func _smoke_pm() -> ParticleProcessMaterial:
+	if smoke_pm:
+		return smoke_pm
+	smoke_pm = ParticleProcessMaterial.new()
+	smoke_pm.direction = Vector3(.3, 1, 0)
+	smoke_pm.spread = 12.0
+	smoke_pm.initial_velocity_min = .5
+	smoke_pm.initial_velocity_max = .9
+	smoke_pm.gravity = Vector3(.25, .12, .05)
+	smoke_pm.scale_min = .7
+	smoke_pm.scale_max = 1.3
+	var sc := Curve.new()
+	sc.add_point(Vector2(0, .35)); sc.add_point(Vector2(1, 1.0))
+	var sct := CurveTexture.new()
+	sct.curve = sc
+	smoke_pm.scale_curve = sct
+	var gr := Gradient.new()
+	gr.set_color(0, Color(.5, .5, .5, .55))
+	gr.set_color(1, Color(.6, .6, .6, 0))
+	var grt := GradientTexture1D.new()
+	grt.gradient = gr
+	smoke_pm.color_ramp = grt
+	smoke_quad = QuadMesh.new()
+	smoke_quad.size = Vector2(1.6, 1.6)
+	var qm := StandardMaterial3D.new()
+	qm.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	qm.billboard_mode = BaseMaterial3D.BILLBOARD_PARTICLES
+	qm.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	qm.vertex_color_use_as_albedo = true
+	smoke_quad.material = qm
+	return smoke_pm
+
 const KNOCK := ["You knock. The television inside goes quiet. Nobody comes.", "A porch light, a wreath, a locked door. Somebody inside says \"not tonight\" to somebody else.", "Locked. A dog barks once behind the door and is hushed.", "You knock. A curtain moves upstairs. That is all.", "The door is locked. Supper is on the table inside, four places set, three chairs."]
 const EMPTY := ["Locked. No tracks on the steps but yours.", "Dark. The mailbox is full.", "Locked. Frost on the inside of the glass.", "Nobody home. The snow shovel has frozen to the porch."]
 
@@ -424,6 +458,25 @@ func _houses() -> void:
 			l.distance_fade_length = 30
 			l.position = Vector3(sin(ry), 0, cos(ry)) * (sz.z * .5 + 1.2) + Vector3(x, hgt(x, z) + 2.4, z)
 			add_child(l)
+			# smoke from the chimney
+			var smoke := GPUParticles3D.new()
+			smoke.amount = 9
+			smoke.lifetime = 6.0
+			smoke.preprocess = 6.0
+			smoke.process_material = _smoke_pm()
+			smoke.draw_pass_1 = smoke_quad
+			smoke.visibility_aabb = AABB(Vector3(-4, -1, -4), Vector3(12, 10, 8))
+			smoke.visibility_range_end = 150
+			smoke.position = Vector3(x, hgt(x, z) + sz.y + .1, z)
+			add_child(smoke)
+			if i % 3 == 0:
+				# Christmas lights along the front
+				var wide: float = sz.x if absf(float(n.get_meta("turn"))) < .1 else sz.z
+				var F := Vector3(sin(ry), 0, cos(ry)); var Rt := Vector3(cos(ry), 0, -sin(ry))
+				var bulbs := [Color(1, .15, .1), Color(.15, .9, .25), Color(.2, .4, 1), Color(1, .8, .2)]
+				var nb := int(wide / .55)
+				for b in nb:
+					_glowput(bulbs[b % 4], Vector3(.09, .09, .09), n.position + F * (dp - .42) + Rt * (-wide / 2 + .3 + b * (wide - .6) / max(1, nb - 1)) + Vector3(0, 2.55 + .06 * sin(b * 1.3), 0))
 
 # ---------- Leone's ----------
 func _diner() -> void:
@@ -614,6 +667,14 @@ func _building(kind: String, x: float, z: float, ry: float, height: float, sign:
 	if not sign.is_empty():
 		_board(n.position + front * (depth / 2 + .3) + Vector3(0, 3.4, 0), ry, sign[0], sign[1], sign[2])
 		doors.append([n.position + front * (depth / 2 + .5), sign[3]])
+		if kind == "brick" or kind == "blue":
+			var aw := Node3D.new()
+			aw.position = n.position + front * (depth / 2 + 1.0) + Vector3(0, 2.6, 0)
+			aw.rotation.y = ry
+			add_child(aw)
+			var ac: Color = STYLE[sign[2]][0].lerp(Color(.5, .5, .5), .25)
+			_box(aw, Vector3(5.6, .07, 2.1), Vector3.ZERO, ac).rotation.x = .38
+			_box(aw, Vector3(5.6, .3, .05), Vector3(0, -.52, .97), ac)
 	_lamp(n.position + front * (depth / 2 + 1.5) + Vector3(0, 3.0, 0), Color(1, .8, .55), 1.3, 9.0, false)
 
 func _downtown() -> void:
@@ -1162,19 +1223,19 @@ func _g(x: float, z: float, up := 0.0) -> Vector3:
 # a leafless maple: a trunk, five boughs, a few twigs each
 func _bare(p: Vector3, h: float, rng: RandomNumberGenerator, twigs := true) -> void:
 	var bark := Color(.17, .14, .13)
-	var th: float = .34 if twigs else .12
+	var th: float = .34 if twigs else .08
 	_put(bark, Vector3(th, h * .45, th), p + Vector3(0, h * .22, 0), rng.randf() * TAU)
-	for i in (5 if twigs else 3):
+	for i in (5 if twigs else 4):
 		var a := rng.randf() * TAU
 		var el := rng.randf_range(.6, 1.15)
 		var s := p + Vector3(0, h * rng.randf_range(.3, .45), 0)
 		var dir := Vector3(cos(a) * cos(el), sin(el), sin(a) * cos(el))
 		var e := s + dir * h * rng.randf_range(.3, .5)
-		_bar(bark, s, e, .15 if twigs else .06)
-		for j in (2 if twigs else 0):
+		_bar(bark, s, e, .15 if twigs else .045)
+		for j in (2 if twigs else 1):
 			var a2 := a + rng.randf_range(-1.1, 1.1)
 			var from := s.lerp(e, .55 + j * .4)
-			_bar(bark, from, from + Vector3(cos(a2) * .6, rng.randf_range(.5, 1.0), sin(a2) * .6).normalized() * h * rng.randf_range(.16, .26), .07)
+			_bar(bark, from, from + Vector3(cos(a2) * .6, rng.randf_range(.5, 1.0), sin(a2) * .6).normalized() * h * rng.randf_range(.16, .26), .07 if twigs else .025)
 
 func _fence(col: Color, a: Vector2, b: Vector2) -> void:
 	var n: int = max(1, int(a.distance_to(b) / 2.4))
@@ -1187,6 +1248,50 @@ func _fence(col: Color, a: Vector2, b: Vector2) -> void:
 			_bar(col, last + Vector3(0, .42, 0), g + Vector3(0, .42, 0), .09, .04)
 			_bar(col, last + Vector3(0, .85, 0), g + Vector3(0, .85, 0), .09, .04)
 		last = g
+
+func _glowput(col: Color, size: Vector3, pos: Vector3, ry := 0.0) -> void:
+	var key := "%s|%d|%d|g" % [col.to_html(false), int(floor(pos.x / 120.0)), int(floor(pos.z / 120.0))]
+	if not bat.has(key):
+		bat[key] = []
+	bat[key].append(Transform3D(Basis(Vector3.UP, ry) * Basis.from_scale(size), pos))
+
+func _block(body: StaticBody3D, size: Vector3, pos: Vector3, ry := 0.0) -> void:
+	var cs := CollisionShape3D.new()
+	var bs := BoxShape3D.new()
+	bs.size = size
+	cs.shape = bs
+	cs.position = pos
+	cs.rotation.y = ry
+	body.add_child(cs)
+
+# a pitched roof: two slabs meeting at a ridge that runs front to back, with the gable ends filled in
+func _roof(col: Color, wall: Color, at: Vector3, w: float, d: float, rise: float, ry: float) -> void:
+	var ang := atan2(rise, w / 2)
+	var len := sqrt(w * w / 4 + rise * rise) + .35
+	var R := Basis(Vector3.UP, ry)
+	for e: float in [-1.0, 1.0]:
+		_putb(col, R * Basis(Vector3.BACK, -e * ang) * Basis.from_scale(Vector3(len, .2, d + .6)), at + R * Vector3(e * (w / 4 + .1), rise / 2 + .1, 0))
+	_putb(wall, R * Basis.from_scale(Vector3(w * .66, rise * .34, d - .05)), at + Vector3(0, rise * .17, 0))
+	_putb(wall, R * Basis.from_scale(Vector3(w * .33, rise * .34, d - .05)), at + Vector3(0, rise * .5, 0))
+
+# a garage, or a barn when big
+func _garage(body: StaticBody3D, at: Vector2, ry: float, col: Color, big: bool) -> void:
+	var w := 8.0 if big else 4.4
+	var h := 4.6 if big else 2.5
+	var d := 11.0 if big else 6.4
+	var g := _g(at.x, at.y, -.05)
+	var R := Basis(Vector3.UP, ry)
+	_put(col, Vector3(w, h, d), g + Vector3(0, h / 2, 0), ry)
+	_roof(Color(.86, .89, .95), col, g + Vector3(0, h, 0), w, d, w * (.45 if big else .3), ry)
+	_put(Color(.8, .8, .77), Vector3(w * (.42 if big else .7), h * (.72 if big else .8), .08), g + R * Vector3(0, h * (.36 if big else .4), d / 2 + .02), ry)
+	if big:
+		_put(Color(.8, .8, .77), Vector3(1.0, 1.0, .08), g + R * Vector3(0, h + 1.3, d / 2 + .02), ry)   # hayloft door
+	_block(body, Vector3(w, h + 1, d), g + Vector3(0, (h + 1) / 2, 0), ry)
+	_mark(hgrid, at.x, at.y, max(w, d) / 2)
+	_keep_clear(at.x, at.y, max(w, d) / 2 + 2)
+
+var blink_mat: StandardMaterial3D
+var blink_light: OmniLight3D
 
 func _yards() -> void:
 	var rng := RandomNumberGenerator.new()
@@ -1210,7 +1315,7 @@ func _yards() -> void:
 		_mark(hgrid, -672.0, 261.6 + az * 4.4, 11.0)
 		_mark(lots, -672.0, 261.6 + az * 4.4, 22.0)
 	_mark(hgrid, M.sites.north.x, M.sites.north.z, 20.0)
-	var paint := [Color(.4, .1, .08), Color(.33, .34, .33), Color(.16, .26, .18), Color(.8, .8, .76), Color(.28, .2, .14)]
+	var paint := [Color(.4, .1, .08), Color(.33, .34, .33), Color(.16, .26, .18), Color(.3, .36, .42), Color(.28, .2, .14)]
 	var carcol := ["#5a1f22", "#27364a", "#b9b4a6", "#2f3d31", "#77797c", "#c8c4ba", "#3a2a22", "#1f1f22"]
 	var sheds := StaticBody3D.new()
 	add_child(sheds)
@@ -1253,6 +1358,24 @@ func _yards() -> void:
 				var p0 := a.lerp(b, float(i) / n); var p1 := a.lerp(b, float(i + 1) / n)
 				_bar(slush, _g(p0.x, p0.y, .02), _g(p1.x, p1.y, .02), .06, 3.0)
 				_keep_clear((p0.x + p1.x) / 2, (p0.y + p1.y) / 2, 3.0)
+			var dv := (b - a).normalized(); var dl := Vector2(-dv.y, dv.x)
+			# tyre tracks down it
+			for e: float in [-.7, .7]:
+				for i in n:
+					var p0 := a.lerp(b, float(i) / n) + dl * e; var p1 := a.lerp(b, float(i + 1) / n) + dl * e
+					_bar(Color(.2, .21, .24), _g(p0.x, p0.y, .05), _g(p1.x, p1.y, .05), .03, .28)
+			# a trodden path from the front door to the driveway
+			var door := c + f * (d / 2 + .6)
+			var meet := a.lerp(b, float(_near_seg(door, a, b)[1]))
+			var pn: int = max(1, int(door.distance_to(meet) / 2.0))
+			for i in pn:
+				var q0 := door.lerp(meet, float(i) / pn); var q1 := door.lerp(meet, float(i + 1) / pn)
+				_bar(Color(.72, .73, .76), _g(q0.x, q0.y, .03), _g(q1.x, q1.y, .03), .04, .7)
+			# a garage at the top of the driveway
+			if hi % 3 == 0 and kind != "mobile" and kind != "trailer":
+				var gp0 := b + dv * 4.8
+				if not _in(rgrid, gp0.x, gp0.y) and not _in(hgrid, gp0.x, gp0.y):
+					_garage(sheds, gp0, atan2(-dv.x, -dv.y), paint[(hi + 2) % paint.size()], false)
 			# a car in some of them
 			var len := a.distance_to(b)
 			if len > 11 and int(h[7]) == 1 and hi % 3 != 0 and drivecars < 30:
@@ -1273,7 +1396,7 @@ func _yards() -> void:
 				var sg := _g(sp.x, sp.y, -.05)
 				var col: Color = paint[hi % paint.size()]
 				_put(col, Vector3(2.7, 2.2, 3.3), sg + Vector3(0, 1.1, 0), ry)
-				_put(snow, Vector3(3.1, .2, 3.7), sg + Vector3(0, 2.3, 0), ry)
+				_roof(snow, col, sg + Vector3(0, 2.2, 0), 2.7, 3.3, .8, ry)
 				_put(col * .5, Vector3(1.0, 1.7, .06), sg + Vector3(f.x * 1.66, .85, f.y * 1.66), ry)
 				var cs := CollisionShape3D.new()
 				var bs := BoxShape3D.new()
@@ -1301,6 +1424,69 @@ func _yards() -> void:
 				var fcol := Color(.82, .82, .78) if hi % 5 == 0 else Color(.36, .31, .27)
 				_fence(fcol, fa, fb)
 				_fence(fcol, fb, fc)
+		var green := Color(.08, .16, .1)
+		if hi % 4 == 2:
+			# an evergreen hedge down the side of the lot
+			var h0 := c + f * (d / 2 + 4.0) - rt * side * (w / 2 + 6.5)
+			for i in int((d + 9) / 1.1):
+				var hp := h0 - f * (i * 1.1)
+				if _in(rgrid, hp.x, hp.y) or _in(hgrid, hp.x, hp.y):
+					continue
+				var hh := rng.randf_range(1.1, 1.5)
+				_put(green, Vector3(1.0, hh, 1.25), _g(hp.x, hp.y, hh / 2 - .1), ry + rng.randf_range(-.15, .15))
+				_put(snow, Vector3(.75, .07, 1.0), _g(hp.x, hp.y, hh - .08), ry)
+		for e: float in [-1.0, 1.0]:
+			# shrubs against the front of the house
+			if (hi + int(e)) % 3 == 0:
+				continue
+			var sb := c + f * (d / 2 + .9) + rt * e * (w / 2 - 1.2)
+			_put(green, Vector3(1.0, .75, 1.0), _g(sb.x, sb.y, .3), ry)
+			_put(green, Vector3(1.0, .7, 1.0), _g(sb.x, sb.y, .32), ry + PI / 4)
+			_put(snow, Vector3(.55, .06, .55), _g(sb.x, sb.y, .7), ry + .4)
+		if kind == "farm" and hi % 2 == 0:
+			var bp := c - f * (d / 2 + 13.0) + rt * side * 6.0
+			var clear := true
+			for ox in [-5.0, 0.0, 5.0]:
+				for oz in [-6.0, 0.0, 6.0]:
+					if _in(rgrid, bp.x + ox, bp.y + oz) or _in(hgrid, bp.x + ox, bp.y + oz):
+						clear = false
+			if clear and hgt(bp.x, bp.y) > float(M.icey) + .5:
+				_garage(sheds, bp, ry, Color(.42, .1, .08), true)
+		if hi % 7 == 3:
+			# a boat under a tarp for the winter
+			var tp2 := c - rt * side * (w / 2 + 3.4) - f * 1.0
+			if not _in(rgrid, tp2.x, tp2.y) and not _in(hgrid, tp2.x + rt.x * side * -1.5, tp2.y + rt.y * side * -1.5):
+				var tarp := Color(.2, .28, .4) if hi % 2 == 0 else Color(.3, .33, .3)
+				_put(tarp, Vector3(1.7, .8, 4.2), _g(tp2.x, tp2.y, .8), ry)
+				_put(tarp, Vector3(1.2, .75, 1.2), _g(tp2.x + f.x * 2.1, tp2.y + f.y * 2.1, .8), ry + PI / 4)
+				_put(snow, Vector3(1.3, .07, 3.6), _g(tp2.x, tp2.y, 1.22), ry)
+				_put(Color(.06, .06, .06), Vector3(2.0, .5, .3), _g(tp2.x - f.x * .7, tp2.y - f.y * .7, .25), ry)
+		if hi % 6 == 4:
+			# a swing set out back
+			var sw := c - f * (d / 2 + 6.5) + rt * side * 2.0
+			if not _in(rgrid, sw.x, sw.y) and not _in(hgrid, sw.x, sw.y):
+				var metal := Color(.42, .2, .17)
+				var L := _g(sw.x - rt.x * 1.4, sw.y - rt.y * 1.4, 2.1); var Rr := _g(sw.x + rt.x * 1.4, sw.y + rt.y * 1.4, 2.1)
+				_bar(metal, L, Rr, .07)
+				for top: Vector3 in [L, Rr]:
+					for e: float in [-1.0, 1.0]:
+						_bar(metal, top, Vector3(top.x + f.x * e * .8, top.y - 2.1, top.z + f.y * e * .8), .06)
+				for e: float in [-.5, .5]:
+					var st := _g(sw.x + rt.x * e, sw.y + rt.y * e, .5)
+					_put(Color(.1, .1, .1), Vector3(.45, .04, .2), st, ry)
+					_bar(Color(.3, .3, .3), st + Vector3(rt.x * .2, 0, rt.y * .2), st + Vector3(rt.x * .2, 1.6, rt.y * .2), .02)
+					_bar(Color(.3, .3, .3), st - Vector3(rt.x * .2, 0, rt.y * .2), st - Vector3(rt.x * .2, -1.6, rt.y * .2), .02)
+		if hi % 5 == 3:
+			# a clothesline, a frozen shirt or two still on it
+			var cl := c - f * (d / 2 + 4.0) - rt * side * 1.0
+			if not _in(rgrid, cl.x, cl.y) and not _in(hgrid, cl.x, cl.y):
+				var e0 := _g(cl.x - rt.x * 3, cl.y - rt.y * 3, 0); var e1 := _g(cl.x + rt.x * 3, cl.y + rt.y * 3, 0)
+				for en: Vector3 in [e0, e1]:
+					_put(Color(.3, .24, .18), Vector3(.1, 1.9, .1), en + Vector3(0, .95, 0))
+					_put(Color(.3, .24, .18), Vector3(.08, .08, .9), en + Vector3(0, 1.85, 0), ry + PI / 2)
+				_bar(Color(.8, .8, .8), e0 + Vector3(0, 1.85, 0), e1 + Vector3(0, 1.85, 0), .015)
+				_put(Color(.5, .12, .1), Vector3(.5, .6, .03), e0.lerp(e1, .4) + Vector3(0, 1.55, 0), ry)
+				_put(Color(.2, .25, .4), Vector3(.45, .7, .03), e0.lerp(e1, .62) + Vector3(0, 1.5, 0), ry)
 	# saplings and scrub over the open ground, so no field is a bare sheet
 	var sz := z0 + 10
 	while sz < z0 + (nz - 1) * G - 10:
@@ -1431,6 +1617,75 @@ func _yards() -> void:
 	wm.mesh = walk.commit()
 	wm.material_override = _mat(Color(.7, .71, .73))
 	add_child(wm)
+	var kerb := Color(.5, .51, .53)
+	var item := 0
+	for e: float in [-1.0, 1.0]:
+		var prevk := Vector2.ZERO
+		var have := false
+		var run2 := 6.0
+		for i in range(1, MP.size() - 1):
+			var p := Vector2(MP[i][0], MP[i][1])
+			if p.y < 335 or p.y > 540:
+				have = false
+				continue
+			var dir := (Vector2(MP[i + 1][0], MP[i + 1][1]) - Vector2(MP[i - 1][0], MP[i - 1][1])).normalized()
+			var s := Vector2(-dir.y, dir.x) * e
+			var k := p + s * (mw + 2.62)
+			if have:
+				_bar(kerb, _g(prevk.x, prevk.y, .07), _g(k.x, k.y, .07), .16, .24)
+				run2 += k.distance_to(prevk)
+			prevk = k
+			have = true
+			if run2 < 14:
+				continue
+			run2 = 0.0
+			item += 1
+			var at := p + s * (mw + 3.9)
+			var g := _g(at.x, at.y, .05)
+			var ay := atan2(-dir.y, dir.x)
+			match item % 5:
+				0:
+					_put(Color(.3, .2, .12), Vector3(1.7, .07, .45), g + Vector3(0, .45, 0), ay)
+					_put(Color(.3, .2, .12), Vector3(1.7, .4, .06), g + Vector3(s.x * .22, .75, s.y * .22), ay)
+					_put(Color(.1, .1, .1), Vector3(1.5, .45, .08), g + Vector3(0, .22, 0), ay)
+					_block(sheds, Vector3(1.7, .9, .5), g + Vector3(0, .45, 0), ay)
+				1:
+					_put(Color(.1, .2, .14), Vector3(.5, .85, .5), g + Vector3(0, .42, 0), ay)
+					_put(Color(.06, .1, .08), Vector3(.56, .08, .56), g + Vector3(0, .88, 0), ay)
+					_block(sheds, Vector3(.5, .9, .5), g + Vector3(0, .45, 0), ay)
+				2:
+					_put(Color(.6, .1, .08), Vector3(.22, .55, .22), g + Vector3(0, .27, 0), ay)
+					_put(Color(.6, .1, .08), Vector3(.4, .12, .12), g + Vector3(0, .38, 0), ay)
+					_put(Color(.7, .7, .7), Vector3(.26, .08, .26), g + Vector3(0, .58, 0), ay)
+				3:
+					_put(Color(.12, .2, .45) if item % 2 == 0 else Color(.5, .1, .08), Vector3(.45, 1.0, .4), g + Vector3(0, .5, 0), ay)
+					_put(Color(.8, .8, .75), Vector3(.35, .3, .02), g + Vector3(-s.x * .21, .7, -s.y * .21), ay + PI / 2)
+					_block(sheds, Vector3(.45, 1.0, .4), g + Vector3(0, .5, 0), ay)
+				4:
+					_put(Color(.1, .17, .4), Vector3(.55, .85, .5), g + Vector3(0, .75, 0), ay)
+					_put(Color(.08, .13, .3), Vector3(.5, .3, .45), g + Vector3(0, .15, 0), ay)
+					_block(sheds, Vector3(.55, 1.2, .5), g + Vector3(0, .6, 0), ay)
+	# the blinking yellow light over Main and Academy
+	var J := Vector2(R[10].P[0][0], R[10].P[0][1])
+	var ja := _g(J.x - 7.5, J.y - 7.0, 0); var jb := _g(J.x + 7.5, J.y + 7.0, 0)
+	for jp: Vector3 in [ja, jb]:
+		_put(wood, Vector3(.26, 7.6, .26), jp + Vector3(0, 3.8, 0))
+	_bar(wire, ja + Vector3(0, 7.3, 0), jb + Vector3(0, 7.3, 0), .04)
+	var sig := Node3D.new()
+	sig.position = (ja + jb) / 2 + Vector3(0, 6.55, 0)
+	add_child(sig)
+	_box(sig, Vector3(.42, 1.1, .42), Vector3.ZERO, Color(.55, .45, .1))
+	_box(sig, Vector3(.04, .5, .04), Vector3(0, .75, 0), Color(.1, .1, .1))
+	blink_mat = _mat(Color(1, .7, .1), 4.0)
+	for q in 4:
+		var lens := _box(sig, Vector3(.26, .26, .05), Vector3(sin(q * PI / 2) * .22, .1, cos(q * PI / 2) * .22), Color.WHITE)
+		lens.rotation.y = q * PI / 2
+		lens.material_override = blink_mat
+	blink_light = OmniLight3D.new()
+	blink_light.light_color = Color(1, .7, .2)
+	blink_light.omni_range = 16.0
+	blink_light.position = Vector3(0, -.6, 0)
+	sig.add_child(blink_light)
 	# draw every box of one colour in a map square as a single batch
 	var cube := BoxMesh.new()
 	var total := 0
@@ -1448,7 +1703,7 @@ func _yards() -> void:
 			mm.set_instance_transform(i, t)
 		var mi := MultiMeshInstance3D.new()
 		mi.multimesh = mm
-		mi.material_override = _mat(Color(part[0]))
+		mi.material_override = _mat(Color(part[0]), 2.5 if part.size() > 3 else 0.0)
 		mi.position = centre
 		mi.visibility_range_end = 260
 		add_child(mi)
@@ -2546,7 +2801,6 @@ func _end() -> void:
 
 func _fighttest(dir: String) -> void:
 	get_window().always_on_top = true
-	get_window().grab_focus()
 	for i in 20:
 		await get_tree().process_frame
 	await RenderingServer.frame_post_draw
@@ -2687,6 +2941,8 @@ func _player() -> void:
 	add_child(player)
 
 func _unhandled_input(e: InputEvent) -> void:
+	if shooting:
+		return    # test runs ignore the keyboard, so stray typing cannot change the picture
 	if e is InputEventMouseMotion and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED and fight.is_empty():
 		yaw -= e.relative.x * .0025
 		pitch = clamp(pitch - e.relative.y * .0025, -1.1, .6)
@@ -2740,6 +2996,10 @@ func _physics_process(dt: float) -> void:
 	if chart.visible:
 		chart.queue_redraw()
 	_dog(dt)
+	if blink_mat:
+		var on := fmod(Time.get_ticks_msec() / 1000.0, 1.3) < .65
+		blink_mat.emission_energy_multiplier = 4.0 if on else .15
+		blink_light.light_energy = 2.2 if on else 0.0
 	_walkers(dt)
 	if not drv.is_empty():
 		_drive(dt)
@@ -2822,7 +3082,6 @@ func _walktest() -> void:
 func _shoot(dir: String) -> void:
 	shooting = true
 	get_window().always_on_top = true
-	get_window().grab_focus()
 	var L: Array = M.marks.leones
 	var lx := float(L[0]); var lz := float(L[1])
 	var views := [
@@ -2854,6 +3113,10 @@ func _shoot(dir: String) -> void:
 		["yard5", Vector3(-640, 6, 610), Vector3(-665, 0, 640)],
 		["yard6", Vector3(-722, 1.7, 300), Vector3(-712, 1.0, 316)],
 		["dog", Vector3(lx - 4.2, 1.0, lz + 1.2), Vector3(lx - 6, .5, lz + 1.4)],
+		["town1", Vector3(lx + 12, 1.7, lz + 62), Vector3(lx + 22, 1.5, lz + 20)],
+		["town2", Vector3(-640, 1.7, 372), Vector3(-628, 3.5, 350)],
+		["town3", Vector3(-655, 9, 610), Vector3(-675, 0, 650)],
+		["town4", Vector3(-700, 1.7, 345), Vector3(-715, 1.5, 318)],
 		["kwik", Vector3(float(M.marks.kwik.x) + 5, 1.7, float(M.marks.kwik.z) + 21), Vector3(float(M.marks.kwik.x), 2.6, float(M.marks.kwik.z))],
 		["car2", Vector3(-643.5, 1.4, 497), Vector3(-650.5, .7, 492)],
 		["car3", Vector3(-646, 1.4, 425), Vector3(-650.5, .7, 431)],
@@ -2891,7 +3154,6 @@ func _shoot(dir: String) -> void:
 func _top(dir: String) -> void:
 	shooting = true
 	get_window().always_on_top = true
-	get_window().grab_focus()
 	var en: Environment = get_viewport().find_world_3d().environment if get_viewport().find_world_3d().environment else null
 	for w in find_children("*", "WorldEnvironment", true, false):
 		en = w.environment

@@ -41,6 +41,8 @@ func _ready() -> void:
 	_diner()
 	_fire_station()
 	_downtown()
+	_academy()
+	_insides()
 	_yards()
 	_cars()
 	_load_anims()
@@ -625,7 +627,6 @@ func _downtown() -> void:
 	doors.append([Vector3(float(mk.home.door[0]), hgt(mk.home.door[0], mk.home.door[1]), float(mk.home.door[1])), "264 Academy Road. Your hand knows this doorknob. The key is not in any of your pockets."])
 	# stand-ins until each of these gets its own model
 	_building("brick", mk.cumston[0], mk.cumston[1], E, 12.0, ["CUMSTON HALL", "Library · Theater · 1900", 3, "The big doors are chained. Somebody is practising scales inside, one note at a time."])
-	_building("brick", M.sites.academy.x, M.sites.academy.z, W, 9.0, ["MONMOUTH ACADEMY", "Closed for the storm. Go home.", 5, "Locked. The gym lights are on. A ball bounces, once, and stops."])
 	_building("brick", M.sites.north.x, M.sites.north.z, 0.0, 15.0, ["TEX TECH", "Third shift only. No visitors.", 4, "A time clock ticks behind the door. Your card is not in the rack. There is a gap where one was."])
 	_kwik()
 
@@ -683,6 +684,348 @@ func _kwik() -> void:
 	_lamp(root.position + Vector3(.6, 3.0, 6.0), Color(1, .84, .6), 1.8, 13.0, true)
 	_lamp(root.position + Vector3(6.6, 5.2, 10.6), Color(1, .9, .8), 1.0, 9.0, false)
 	doors.append([root.position + Vector3(.6, 0, 4.6), "The bell over the door rings. Nobody at the register. The coffee pot is full and still hot."])
+
+# ---------- Monmouth Academy, from Seth's photo ----------
+func _brick() -> StandardMaterial3D:
+	var img := Image.create(128, 128, true, Image.FORMAT_RGB8)
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 1803
+	for row in 8:
+		for col in 5:
+			var shade := rng.randf_range(.8, 1.15)
+			var c := Color(.37 * shade, .16 * shade, .125 * shade)
+			for y in range(row * 16, row * 16 + 16):
+				for x in range(col * 32 - (16 if row % 2 == 1 else 0), col * 32 + 32 - (16 if row % 2 == 1 else 0)):
+					if x < 0 or x > 127:
+						continue
+					var mortar: bool = y % 16 < 2 or (x + (16 if row % 2 == 1 else 0)) % 32 < 2
+					img.set_pixel(x, y, Color(.5, .46, .42) if mortar else c * rng.randf_range(.93, 1.05))
+	img.generate_mipmaps()
+	var m := StandardMaterial3D.new()
+	m.albedo_texture = ImageTexture.create_from_image(img)
+	m.uv1_triplanar = true
+	m.uv1_world_triplanar = true
+	m.uv1_scale = Vector3(1.4, 1.4, 1.4)
+	m.roughness = .9
+	return m
+
+# a low hipped roof: four slopes up to a short ridge
+func _hip(root: Node3D, w: float, d: float, rise: float, pos: Vector3, col: Color) -> void:
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var a := Vector3(-w / 2, 0, -d / 2); var b := Vector3(w / 2, 0, -d / 2); var c := Vector3(w / 2, 0, d / 2); var e := Vector3(-w / 2, 0, d / 2)
+	var r1 := Vector3(-(w - d) / 2, rise, 0); var r2 := Vector3((w - d) / 2, rise, 0)
+	for t in [[e, c, r2], [e, r2, r1], [b, a, r1], [b, r1, r2], [a, e, r1], [c, b, r2]]:
+		for v: Vector3 in [t[0], t[2], t[1]]:
+			st.add_vertex(v)
+	st.generate_normals()
+	var mi := MeshInstance3D.new()
+	mi.mesh = st.commit()
+	var m := _mat(col)
+	m.cull_mode = BaseMaterial3D.CULL_DISABLED
+	mi.material_override = m
+	mi.position = pos
+	root.add_child(mi)
+
+func _disc(root: Node3D, r: float, pos: Vector3, col: Color, glow := 0.0) -> void:
+	var mi := MeshInstance3D.new()
+	var cm := CylinderMesh.new()
+	cm.top_radius = r; cm.bottom_radius = r; cm.height = .12; cm.radial_segments = 16
+	mi.mesh = cm
+	mi.material_override = _mat(col, glow)
+	mi.position = pos
+	mi.rotation.x = PI / 2
+	root.add_child(mi)
+
+func _window(root: Node3D, x: float, y: float, z: float, w: float, h: float, lit: bool, arched := false) -> void:
+	var white := Color(.86, .86, .83)
+	_box(root, Vector3(w, h, .1), Vector3(x, y, z), white)
+	_box(root, Vector3(w - .3, h - .3, .14), Vector3(x, y, z), Color(1, .86, .6) if lit else Color(.2, .27, .33), 1.1 if lit else 0.0)
+	_box(root, Vector3(w, .06, .16), Vector3(x, y, z), white)
+	if arched:
+		_disc(root, w / 2, Vector3(x, y + h / 2, z), white)
+		_disc(root, w / 2 - .15, Vector3(x, y + h / 2, z + .02), Color(1, .86, .6) if lit else Color(.2, .27, .33), 1.1 if lit else 0.0)
+
+func _academy() -> void:
+	var cx := -672.0; var cz := 261.6
+	var root := Node3D.new()
+	root.position = Vector3(cx, hgt(cx, cz) - .05, cz)
+	root.rotation.y = -PI / 2    # the front faces Academy Road, to the west
+	add_child(root)
+	for k in range(-5, 6):
+		_keep_clear(cx, cz + k * 5.0, 14.0)
+		_keep_clear(cx - 14, cz + k * 5.0, 8.0)
+	var brick := _brick()
+	var white := Color(.86, .86, .83)
+	var snow := Color(.86, .89, .95)
+	_box(root, Vector3(44, 7.2, 14), Vector3(0, 3.6, 0), Color.WHITE).material_override = brick
+	_box(root, Vector3(11, 7.2, 1.4), Vector3(0, 3.6, 7.5), Color.WHITE).material_override = brick
+	_box(root, Vector3(44.7, .45, 14.7), Vector3(0, 7.42, 0), white)
+	_box(root, Vector3(11.7, .45, 2.0), Vector3(0, 7.42, 7.6), white)
+	_hip(root, 45.4, 15.4, 2.3, Vector3(0, 7.64, 0), snow)
+	_hip(root, 12.2, 6.0, 1.3, Vector3(0, 7.64, 6.0), snow)
+	# the cupola: white louvred box, dark dome, weathervane
+	_box(root, Vector3(3.3, .6, 3.3), Vector3(0, 9.7, 0), white)
+	_box(root, Vector3(2.5, 2.3, 2.5), Vector3(0, 11.1, 0), white)
+	for q in 4:
+		var ang := q * PI / 2
+		var lv := _box(root, Vector3(1.4, 1.5, .06), Vector3(sin(ang) * 1.26, 11.15, cos(ang) * 1.26), Color(.62, .63, .62))
+		lv.rotation.y = ang
+	_box(root, Vector3(3.0, .22, 3.0), Vector3(0, 12.35, 0), white)
+	var dome := MeshInstance3D.new()
+	var sm := SphereMesh.new()
+	sm.radius = 1.3; sm.height = 1.3; sm.is_hemisphere = true; sm.radial_segments = 14; sm.rings = 6
+	dome.mesh = sm
+	dome.material_override = _mat(Color(.09, .15, .12))
+	dome.position = Vector3(0, 12.45, 0)
+	root.add_child(dome)
+	_box(root, Vector3(.07, 1.3, .07), Vector3(0, 14.3, 0), Color(.1, .1, .1))
+	_box(root, Vector3(.7, .06, .06), Vector3(0, 14.6, 0), Color(.1, .1, .1))
+	_box(root, Vector3(.25, .3, .04), Vector3(.1, 14.95, 0), Color(.1, .1, .1))
+	# the entrance bay
+	var fz := 8.22
+	_box(root, Vector3(2.8, 2.6, .1), Vector3(0, 1.3, fz), Color(.09, .09, .1))
+	_box(root, Vector3(1.0, 1.9, .12), Vector3(-.62, 1.25, fz), Color(.75, .7, .5), .5)
+	_box(root, Vector3(1.0, 1.9, .12), Vector3(.62, 1.25, fz), Color(.75, .7, .5), .5)
+	_box(root, Vector3(3.0, 2.2, .1), Vector3(0, 3.7, fz), white)
+	_window(root, 0, 5.3, fz + .01, 2.7, 1.3, true, true)
+	_window(root, -3.7, 1.9, fz, 1.1, 1.7, false, true)
+	_window(root, 3.7, 1.9, fz, 1.1, 1.7, true, true)
+	for sx: float in [-2.5, 2.5]:
+		_box(root, Vector3(.25, .5, .25), Vector3(sx, 5.0, fz + .15), Color(1, .8, .5), 2.0)
+	_lamp(root.to_global(Vector3(0, 4.6, fz + 2.5)), Color(1, .8, .55), 1.6, 12.0, true)
+	# rows of windows down both wings; a few are lit
+	var n := 0
+	for sx: float in [-1.0, 1.0]:
+		for xi: float in [8.6, 12.4, 16.2, 20.0]:
+			for fy: float in [2.0, 5.3]:
+				n += 1
+				_window(root, sx * xi, fy, 7.03, 1.4, 1.75, n % 5 == 0)
+		for zi: float in [-3.5, 3.5]:
+			for fy: float in [2.0, 5.3]:
+				var sw := Node3D.new()
+				sw.position = Vector3(sx * 22.03, 0, zi)
+				sw.rotation.y = sx * PI / 2
+				root.add_child(sw)
+				_window(sw, 0, fy, 0, 1.4, 1.75, false)
+	# hedges, flagpole and the sign out front
+	for sx: float in [-1.0, 1.0]:
+		_box(root, Vector3(9, .95, 1.3), Vector3(sx * 13.5, .47, 8.5), Color(.09, .17, .11))
+		_box(root, Vector3(9.1, .14, 1.4), Vector3(sx * 13.5, 1.0, 8.5), snow)
+	_box(root, Vector3(.13, 11.5, .13), Vector3(6.0, 5.75, 17), Color(.8, .8, .8))
+	_box(root, Vector3(.25, .25, .25), Vector3(6.0, 11.6, 17), Color(.8, .7, .3))
+	_box(root, Vector3(3.2, 1.7, .22), Vector3(9.5, 1.35, 18), white)
+	_box(root, Vector3(.2, .6, .2), Vector3(8.4, .3, 18), white)
+	_box(root, Vector3(.2, .6, .2), Vector3(10.6, .3, 18), white)
+	_text(root, "MONMOUTH ACADEMY", Vector3(9.5, 1.7, 18.13), 50, Color(.1, .14, .3), ["Baskerville", "Georgia"])
+	_text(root, "Established 1803", Vector3(9.5, 1.15, 18.13), 38, Color(.1, .14, .3), ["Baskerville", "Georgia"], true)
+	_text(root, "Closed for the storm. Go home.", Vector3(9.5, .78, 18.13), 26, Color(.45, .08, .08), ["Georgia"], true)
+	var body := StaticBody3D.new()
+	for c in [[Vector3(44, 8, 14), Vector3(0, 4, 0)], [Vector3(11, 8, 1.4), Vector3(0, 4, 7.5)], [Vector3(3.2, 1.7, .3), Vector3(9.5, 1.3, 18)]]:
+		var cs := CollisionShape3D.new()
+		var bs := BoxShape3D.new()
+		bs.size = c[0]
+		cs.shape = bs
+		cs.position = c[1]
+		body.add_child(cs)
+	root.add_child(body)
+	doors.append([root.to_global(Vector3(0, 0, 8.9)), "Locked. The gym lights are on. A ball bounces, once, and stops."])
+
+# ---------- insides: rooms kept under the town; a door takes you down and back ----------
+const DEEP := -80.0
+
+func _room(x: float, z: float, w: float, d: float, h: float, wall: Color, floor: Color) -> Node3D:
+	var root := Node3D.new()
+	root.position = Vector3(x, DEEP, z)
+	add_child(root)
+	var body := StaticBody3D.new()
+	root.add_child(body)
+	root.set_meta("body", body)
+	_solid(root, Vector3(w, .3, d), Vector3(0, -.15, 0), floor)
+	_solid(root, Vector3(w, .3, d), Vector3(0, h + .15, 0), Color(.78, .78, .74))
+	_solid(root, Vector3(w + .4, h, .2), Vector3(0, h / 2, -d / 2 - .1), wall)
+	_solid(root, Vector3(w + .4, h, .2), Vector3(0, h / 2, d / 2 + .1), wall)
+	_solid(root, Vector3(.2, h, d), Vector3(-w / 2 - .1, h / 2, 0), wall)
+	_solid(root, Vector3(.2, h, d), Vector3(w / 2 + .1, h / 2, 0), wall)
+	# a dark strip along the foot of the walls
+	_box(root, Vector3(w, .12, .03), Vector3(0, .06, -d / 2 + .02), wall * .5)
+	_box(root, Vector3(w, .12, .03), Vector3(0, .06, d / 2 - .02), wall * .5)
+	return root
+
+func _solid(root: Node3D, size: Vector3, pos: Vector3, col: Color, glow := 0.0) -> MeshInstance3D:
+	var cs := CollisionShape3D.new()
+	var bs := BoxShape3D.new()
+	bs.size = size
+	cs.shape = bs
+	cs.position = pos
+	root.get_meta("body").add_child(cs)
+	return _box(root, size, pos, col, glow)
+
+func _tube(root: Node3D, pos: Vector3) -> void:
+	_box(root, Vector3(1.4, .06, .28), pos, Color(.92, .97, .93), 2.5)
+	var l := OmniLight3D.new()
+	l.light_color = Color(.88, .95, .9)
+	l.light_energy = 1.5
+	l.omni_range = 8.0
+	l.omni_attenuation = 1.2
+	l.position = pos - Vector3(0, .35, 0)
+	root.add_child(l)
+
+# join an outside door to a spot inside, both ways
+func _link(out: Vector3, inn: Vector3, yaw_in: float, yaw_out: float, name: String) -> void:
+	for i in range(doors.size() - 1, -1, -1):
+		if doors[i].size() == 2 and doors[i][0].distance_to(out) < 3.0:
+			doors.remove_at(i)
+	doors.append([out, "", inn, yaw_in, "Go into " + name])
+	doors.append([inn, "", out + Vector3(0, .4, 0), yaw_out, "Go back outside"])
+
+func _goods(root: Node3D, at: Vector3, len: float, rows: int, along_x: bool, seed_no: int) -> void:
+	# rows of small packets on a shelf, a handful of colours
+	var cols := [Color(.7, .12, .1), Color(.85, .7, .2), Color(.15, .3, .6), Color(.85, .85, .8), Color(.2, .45, .25), Color(.8, .45, .15), Color(.35, .2, .45)]
+	var rng := RandomNumberGenerator.new()
+	rng.seed = seed_no
+	for r in rows:
+		var t := -len / 2 + .15
+		while t < len / 2 - .15:
+			var wdt := rng.randf_range(.14, .3)
+			var hh := rng.randf_range(.18, .3)
+			var p := at + (Vector3(t + wdt / 2, r * .42 + hh / 2, 0) if along_x else Vector3(0, r * .42 + hh / 2, t + wdt / 2))
+			_put(cols[rng.randi() % cols.size()], Vector3(wdt, hh, .16) if along_x else Vector3(.16, hh, wdt), root.position + p)
+			t += wdt + .03
+
+func _insides() -> void:
+	var cream := Color(.7, .67, .58)
+	var wood := Color(.33, .23, .15)
+	var steel := Color(.5, .52, .54)
+	# ----- Kwik Shop: 12 by 7 m, door in the south wall -----
+	var k: Dictionary = M.marks.kwik
+	var r := _room(k.x, k.z, 12, 7, 2.8, cream, Color(.5, .49, .45))
+	_tube(r, Vector3(-3, 2.76, 0)); _tube(r, Vector3(3, 2.76, 0)); _tube(r, Vector3(0, 2.76, -2.4))
+	_box(r, Vector3(1.15, 2.15, .06), Vector3(.6, 1.08, 3.47), Color(.15, .13, .12))
+	_box(r, Vector3(.7, 1.0, .08), Vector3(.6, 1.45, 3.46), Color(.12, .15, .22))
+	# the counter by the door, register, cigarettes and tickets behind
+	_solid(r, Vector3(.75, 1.0, 3.0), Vector3(3.6, .5, 1.5), wood)
+	_box(r, Vector3(.85, .06, 3.1), Vector3(3.6, 1.03, 1.5), Color(.6, .58, .52))
+	_box(r, Vector3(.45, .34, .42), Vector3(3.6, 1.23, 2.2), Color(.3, .31, .33))
+	_box(r, Vector3(.3, .12, .2), Vector3(3.5, 1.46, 2.2), Color(.3, .9, .4), 1.5)
+	_box(r, Vector3(.3, .4, .3), Vector3(3.6, 1.26, .7), Color(.75, .2, .15))          # jar of red hot dogs
+	_solid(r, Vector3(.3, 1.7, 2.6), Vector3(5.8, 1.45, 1.5), Color(.25, .2, .17))
+	_goods(r, Vector3(5.6, .75, 1.5), 2.5, 4, false, 5)
+	_text(r, "RETURNABLES 5¢", Vector3(5.88, 2.5, -1.2), 60, Color(.5, .08, .08), ["Rockwell", "Georgia"]).rotation.y = -PI / 2
+	_text(r, "NO CHECKS.  NO CREDIT.\nDON'T ASK ABOUT THE POND.", Vector3(5.88, 1.9, -1.2), 34, Color(.1, .1, .1), ["American Typewriter", "Courier New"]).rotation.y = -PI / 2
+	# two runs of shelves down the middle
+	for sz: float in [.6, -1.2]:
+		_solid(r, Vector3(5.2, 1.45, .6), Vector3(-2.2, .72, sz), Color(.62, .6, .55))
+		_goods(r, Vector3(-2.2, .25, sz + .36), 5.0, 3, true, int(sz * 10) + 20)
+		_goods(r, Vector3(-2.2, .25, sz - .36), 5.0, 3, true, int(sz * 10) + 40)
+	# the coolers along the back wall
+	_solid(r, Vector3(9.4, 2.2, .7), Vector3(-1.0, 1.1, -3.1), Color(.14, .15, .17))
+	for i in 6:
+		_box(r, Vector3(1.35, 1.8, .05), Vector3(-4.85 + i * 1.54, 1.15, -2.73), Color(.75, .88, .95), .9)
+		_goods(r, Vector3(-4.85 + i * 1.54, .35, -2.68), 1.2, 4, true, 60 + i)
+		_box(r, Vector3(.05, 1.0, .06), Vector3(-4.3 + i * 1.54, 1.2, -2.68), steel)
+	_text(r, "COLD BEER     MILK     BAIT", Vector3(-1.0, 2.45, -2.7), 54, Color(.9, .9, .85), ["Rockwell", "Georgia"])
+	# coffee and the hot dog roller along the west wall
+	_solid(r, Vector3(.7, .95, 2.6), Vector3(-5.6, .47, 1.6), Color(.55, .52, .48))
+	_box(r, Vector3(.3, .35, .3), Vector3(-5.6, 1.13, 2.4), Color(.1, .1, .1))
+	_box(r, Vector3(.3, .35, .3), Vector3(-5.6, 1.13, 1.9), Color(.1, .1, .1))
+	_box(r, Vector3(.1, .1, .1), Vector3(-5.45, 1.0, 2.4), Color(1, .4, .1), 3.0)
+	_box(r, Vector3(.5, .3, .7), Vector3(-5.6, 1.1, .9), Color(.8, .25, .1), .8)
+	_text(r, "COFFEE 50¢", Vector3(-5.88, 2.0, 1.9), 56, Color(.3, .15, .08), ["Rockwell", "Georgia"]).rotation.y = PI / 2
+	# newspapers and the ice cream chest
+	_solid(r, Vector3(.9, .9, .5), Vector3(-1.4, .45, 3.1), steel)
+	_box(r, Vector3(.7, .5, .04), Vector3(-1.4, .6, 2.84), Color(.85, .84, .78))
+	_text(r, "STORM", Vector3(-1.4, .68, 2.81), 44, Color(.05, .05, .05), ["Baskerville", "Georgia"]).rotation.y = PI
+	_solid(r, Vector3(1.7, .9, .8), Vector3(2.0, .45, -1.0), Color(.84, .85, .86))
+	_link(Vector3(float(k.x) + .6, hgt(k.x, k.z), float(k.z) + 4.6), r.position + Vector3(.6, .1, 2.7), 0.0, PI, "the Kwik Shop")
+	# ----- police station: 10 by 8 m -----
+	var pc: Array = M.marks.police
+	var p := _room(pc[0], pc[1], 10, 8, 2.8, Color(.5, .56, .52), Color(.36, .34, .31))
+	_tube(p, Vector3(-2.5, 2.76, .5)); _tube(p, Vector3(2.5, 2.76, -1.5))
+	_box(p, Vector3(1.15, 2.15, .06), Vector3(2.5, 1.08, 3.97), Color(.15, .13, .12))
+	_solid(p, Vector3(4.2, 1.05, .6), Vector3(-2.4, .52, 1.4), wood)                    # front counter
+	_box(p, Vector3(4.3, .06, .7), Vector3(-2.4, 1.08, 1.4), Color(.2, .15, .1))
+	_box(p, Vector3(.3, .22, .3), Vector3(-1.0, 1.2, 1.4), Color(.08, .08, .08))         # telephone
+	_box(p, Vector3(.5, .03, .35), Vector3(-3.2, 1.12, 1.4), Color(.9, .9, .85))         # the blotter
+	_solid(p, Vector3(2.2, .45, .5), Vector3(-2.5, .22, 3.6), wood)                     # bench for waiting
+	for dx: float in [-2.6, .6]:
+		_solid(p, Vector3(1.6, .76, .85), Vector3(dx, .38, -1.3), Color(.38, .4, .38))  # steel desks
+		_box(p, Vector3(.45, .16, .35), Vector3(dx - .3, .84, -1.3), Color(.2, .22, .2))  # typewriter
+		_box(p, Vector3(.4, .02, .3), Vector3(dx + .4, .78, -1.2), Color(.9, .9, .85))
+		_box(p, Vector3(.12, .35, .12), Vector3(dx + .6, .95, -1.55), Color(.15, .3, .2))
+		_box(p, Vector3(.3, .08, .2), Vector3(dx + .6, 1.14, -1.5), Color(1, .9, .6), 2.0)
+		_solid(p, Vector3(.5, .5, .5), Vector3(dx, .25, -2.1), Color(.2, .17, .15))      # chair
+	for i in 3:
+		_solid(p, Vector3(.5, 1.4, .65), Vector3(-4.7, .7, -3.2 + i * .7), Color(.36, .4, .36))   # filing cabinets
+	# the holding cell in the corner
+	for i in 17:
+		_put(Color(.12, .12, .13), Vector3(.05, 2.8, .05), p.position + Vector3(2.5 + i * .155, 1.4, -1.6))
+	for i in 16:
+		_put(Color(.12, .12, .13), Vector3(.05, 2.8, .05), p.position + Vector3(2.5, 1.4, -4.0 + i * .155))
+	_solid(p, Vector3(2.5, 2.8, .08), Vector3(3.75, 1.4, -1.6), Color(.12, .12, .13)).visible = false
+	_solid(p, Vector3(.08, 2.8, 2.4), Vector3(2.5, 1.4, -2.8), Color(.12, .12, .13)).visible = false
+	_box(p, Vector3(1.9, .4, .8), Vector3(3.9, .2, -3.5), Color(.3, .3, .32))
+	_box(p, Vector3(1.9, .1, .8), Vector3(3.9, .45, -3.5), Color(.4, .42, .38))
+	# the wall: missing notices, the town map, the radio
+	_box(p, Vector3(2.4, 1.3, .05), Vector3(-2.4, 1.65, -3.96), Color(.55, .43, .28))
+	for i in 5:
+		_box(p, Vector3(.38, .5, .02), Vector3(-3.3 + i * .45, 1.65 + (.15 if i % 2 == 0 else -.12), -3.92), Color(.88, .87, .8))
+		_text(p, "MISSING", Vector3(-3.3 + i * .45, 1.82 + (.15 if i % 2 == 0 else -.12), -3.9), 14, Color(.55, .05, .05), ["Rockwell", "Georgia"])
+	_box(p, Vector3(1.7, 1.25, .04), Vector3(.4, 1.65, -3.96), Color(.72, .76, .66))
+	_text(p, "TOWN OF MONMOUTH", Vector3(.4, 2.15, -3.92), 22, Color(.1, .1, .1), ["Baskerville", "Georgia"])
+	_solid(p, Vector3(.9, .9, .45), Vector3(-4.7, .45, 2.6), Color(.3, .3, .3))
+	_box(p, Vector3(.7, .35, .4), Vector3(-4.7, 1.08, 2.6), Color(.12, .12, .13))
+	_box(p, Vector3(.05, .05, .05), Vector3(-4.48, 1.15, 2.45), Color(.2, 1, .3), 4.0)
+	_box(p, Vector3(.05, .05, .05), Vector3(-4.48, 1.15, 2.6), Color(1, .2, .1), 4.0)
+	_box(p, Vector3(.06, 2.2, .06), Vector3(4.6, 1.1, 3.6), Color(.6, .5, .25))            # flag
+	_box(p, Vector3(.04, .8, .9), Vector3(4.6, 1.75, 3.1), Color(.1, .18, .42))
+	var dp := Vector3(pc[0], 0, pc[1])
+	for dd in doors:
+		if dd.size() == 2 and Vector2(dd[0].x - float(pc[0]), dd[0].z - float(pc[1])).length() < 14 and String(dd[1]).begins_with("Locked. Inside, a radio"):
+			dp = dd[0]
+	_link(dp, p.position + Vector3(2.5, .1, 3.2), 0.0, -PI / 2, "the police station")
+
+# the Chief, restyled: brown shearling coat, wool hat
+func _hat(body: Node3D) -> void:
+	await get_tree().process_frame
+	await get_tree().process_frame
+	var sks := body.find_children("*", "Skeleton3D", true, false)
+	if sks.is_empty():
+		return
+	var sk: Skeleton3D = sks[0]
+	var bi := -1
+	for i in sk.get_bone_count():
+		if sk.get_bone_name(i).ends_with("Head"):
+			bi = i
+	if bi < 0:
+		return
+	var ba := BoneAttachment3D.new()
+	ba.bone_name = sk.get_bone_name(bi)
+	sk.add_child(ba)
+	await get_tree().process_frame
+	var hp: Vector3 = sk.global_transform * sk.get_bone_global_pose(bi).origin
+	var fwd := body.global_basis.z.normalized()
+	var cap := MeshInstance3D.new()
+	var sm := SphereMesh.new()
+	sm.radius = .112; sm.height = .12; sm.is_hemisphere = true; sm.radial_segments = 12; sm.rings = 5
+	cap.mesh = sm
+	cap.material_override = _mat(Color(.17, .19, .22))
+	ba.add_child(cap)
+	cap.global_transform = Transform3D(Basis.IDENTITY, hp + Vector3(0, .125, 0) + fwd * .02)
+	var band := MeshInstance3D.new()
+	var cm := CylinderMesh.new()
+	cm.top_radius = .117; cm.bottom_radius = .117; cm.height = .055; cm.radial_segments = 12
+	band.mesh = cm
+	band.material_override = _mat(Color(.12, .13, .16))
+	ba.add_child(band)
+	band.global_transform = Transform3D(Basis.IDENTITY, hp + Vector3(0, .115, 0) + fwd * .02)
+	var collar := MeshInstance3D.new()
+	var bm := BoxMesh.new()
+	bm.size = Vector3(.3, .08, .24)
+	collar.mesh = bm
+	collar.material_override = _mat(Color(.72, .67, .55))
+	ba.add_child(collar)
+	collar.global_transform = Transform3D(Basis.IDENTITY, hp + Vector3(0, -.035, 0) - fwd * .02)
 
 # ---------- yards, poles, walls: the things between the houses ----------
 var bat := {}      # colour + map square -> box transforms, drawn in one go per colour
@@ -766,7 +1109,9 @@ func _yards() -> void:
 		_mark(lots, M.marks[k][0], M.marks[k][1], 20.0)
 	_mark(hgrid, M.marks.kwik.x, M.marks.kwik.z, 12.0)
 	_mark(lots, M.marks.kwik.x, M.marks.kwik.z, 22.0)
-	_mark(hgrid, M.sites.academy.x, M.sites.academy.z, 16.0)
+	for az in range(-5, 6):
+		_mark(hgrid, -672.0, 261.6 + az * 4.4, 11.0)
+		_mark(lots, -672.0, 261.6 + az * 4.4, 22.0)
 	_mark(hgrid, M.sites.north.x, M.sites.north.z, 20.0)
 	var paint := [Color(.4, .1, .08), Color(.33, .34, .33), Color(.16, .26, .18), Color(.8, .8, .76), Color(.28, .2, .14)]
 	var carcol := ["#5a1f22", "#27364a", "#b9b4a6", "#2f3d31", "#77797c", "#c8c4ba", "#3a2a22", "#1f1f22"]
@@ -1413,7 +1758,11 @@ func _npc(nm: String, x: float, z: float, ry: float, coat: Color, lines: Array) 
 
 func _people() -> void:
 	var mk: Dictionary = M.marks
-	_npc("Chief Annese", float(mk.police[0]) + 10.5, float(mk.police[1]) + 2, PI / 2, Color(.45, .55, .8), ["Sit down a minute. You came in on foot? From which way?", "No wallet, no licence, no name. I've had the job nineteen years and that's a first for December.", "Stay in town where I can find you. And stay off the ice after dark.", "If you remember anything, anything at all, you come and tell me before you tell anybody else."])
+	var chief := _npc("Chief Annese", 0, 0, 0.0, Color(.62, .5, .38), ["Sit down a minute. You came in on foot? From which way?", "No wallet, no licence, no name. I've had the job nineteen years and that's a first for December.", "Stay in town where I can find you. And stay off the ice after dark.", "If you remember anything, anything at all, you come and tell me before you tell anybody else."])
+	chief[0].position = Vector3(float(mk.police[0]) - 2.4, DEEP, float(mk.police[1]) + .5)
+	_hat(chief[0])
+	var clerk := _npc("Kwik Shop clerk", 0, 0, -PI / 2, Color(.75, .4, .35), ["Coffee's fresh. Made it an hour ago. Or yesterday. The clock's been funny.", "You want Italians, they're by the door. Take them. Nobody's paying this week.", "Annese was in asking about you. Before you got here. I thought that was strange too.", "Don't go down to the beach. That's not advice, it's just what people have stopped doing."])
+	clerk[0].position = Vector3(float(mk.kwik.x) + 4.6, DEEP, float(mk.kwik.z) + 1.5)
 	_npc("Town clerk", float(mk.townoff[0]) - 9, float(mk.townoff[1]), -PI / 2, Color(.7, .6, .6), ["Office is closed till Monday. I only came by for the heat bill.", "Every deed in this town is in that building. Births, too. You could look yourself up, if you had a name to give me.", "Somebody paid the taxes on the old Academy Road place in cash. Left it in the night box. No note."])
 	_npc("Girl from the bakery", float(mk.bakery[0]) - 8, float(mk.bakery[1]) + 1, -PI / 2, Color(.6, .8, 1), ["We're out of everything but molasses doughnuts. They're the best ones anyway.", "The Theater's dark till summer. You can hear the piano some nights, though.", "You were in Leone's all afternoon. People noticed."])
 	# people out walking along the edge of Main Street and Academy Road
@@ -2119,9 +2468,9 @@ func _talk() -> void:
 		var pk := _near_pickup()
 		var dr := -1
 		for i in doors.size():
-			if Vector2(doors[i][0].x - player.position.x, doors[i][0].z - player.position.z).length() < 1.7:
+			if Vector2(doors[i][0].x - player.position.x, doors[i][0].z - player.position.z).length() < 1.7 and absf(doors[i][0].y - player.position.y) < 3:
 				dr = i
-		prompt.text = "E   Take the " + pk.name if not pk.is_empty() else ("E   Get in" if not c.is_empty() else ("E   Try the door" if dr >= 0 else ""))
+		prompt.text = "E   Take the " + pk.name if not pk.is_empty() else ("E   Get in" if not c.is_empty() else (("E   " + String(doors[dr][4]) if doors[dr].size() > 2 else "E   Try the door") if dr >= 0 else ""))
 		if _e_down():
 			if not pk.is_empty():
 				pk.take.call()
@@ -2130,6 +2479,12 @@ func _talk() -> void:
 				pickups.erase(pk)
 			elif not c.is_empty():
 				_get_in(c)
+			elif dr >= 0 and doors[dr].size() > 2:
+				player.position = doors[dr][2]
+				player.velocity = Vector3.ZERO
+				yaw = doors[dr][3]
+				pitch = -.1
+				speech.text = ""
 			elif dr >= 0:
 				speech.text = doors[dr][1]
 		if talking >= 0:
@@ -2282,6 +2637,7 @@ func _physics_process(dt: float) -> void:
 	pivot.position = player.position + Vector3(0, 1.5, 0)
 	pivot.rotation = Vector3(pitch, yaw, 0)
 	flakes.global_position = player.global_position + Vector3(0, 11, 0)
+	flakes.visible = player.position.y > -40
 	_talk()
 
 # walking test: godot --path godot -- walk   (walks across roads and lots and reports where it got stuck)
@@ -2294,6 +2650,13 @@ func _walktest() -> void:
 	var L: Array = M.marks.leones
 	var lx := float(L[0]); var lz := float(L[1])
 	calm = 1e9
+	for dd in doors:
+		if dd.size() > 2:
+			player.position = dd[2]
+			player.velocity = Vector3.ZERO
+			for i in 60:
+				await get_tree().physics_frame
+			print("DOOR %s: from %.1f %.1f %.1f, landed %.1f %.1f %.1f" % [dd[4], dd[0].x, dd[0].y, dd[0].z, player.position.x, player.position.y, player.position.z])
 	var routes := [["out of Leone's front door", Vector3(lx - 7, 0, lz - .59), Vector3(lx + 4, 0, lz - .59)], ["Leone's door to Main St", Vector3(lx - 3.5, 0, lz - .59), Vector3(lx + 22, 0, lz - 4)], ["Main St into Leone's lot", Vector3(lx + 22, 0, lz + 9), Vector3(lx + 2, 0, lz + 9)], ["police step", Vector3(lx + 20, 0, float(M.marks.police[1]) + 1), Vector3(float(M.marks.police[0]) + 7.5, 0, float(M.marks.police[1]) + 1)]]
 	for ri in [1, 10, 3, 13, 9, 0, 4]:
 		var P: Array = M.roads[ri].P
@@ -2343,6 +2706,12 @@ func _shoot(dir: String) -> void:
 		["yard2", Vector3(-640, 2.0, 560), Vector3(-655, 1.2, 600)],
 		["yard3", Vector3(-628, 2.0, 300), Vector3(-610, 1.2, 262)],
 		["wall", Vector3(-400, 2.0, 318), Vector3(-340, 1.0, 330)],
+		["academy", Vector3(-716, 2.2, 250), Vector3(-672, 5.0, 261.6)],
+		["academy2", Vector3(-694, 1.7, 272), Vector3(-679, 4.0, 261.6)],
+		["in_kwik", Vector3(float(M.marks.kwik.x) + .6, DEEP + 1.6, float(M.marks.kwik.z) + 3.0), Vector3(float(M.marks.kwik.x) - 1.5, DEEP + 1.0, float(M.marks.kwik.z) - 2)],
+		["in_kwik2", Vector3(float(M.marks.kwik.x) - 5, DEEP + 1.7, float(M.marks.kwik.z) - 2.2), Vector3(float(M.marks.kwik.x) + 4.6, DEEP + 1.1, float(M.marks.kwik.z) + 1.5)],
+		["in_police", Vector3(float(M.marks.police[0]) + 3, DEEP + 1.6, float(M.marks.police[1]) + 3.3), Vector3(float(M.marks.police[0]) - 2.4, DEEP + 1.2, float(M.marks.police[1]) - .5)],
+		["in_police2", Vector3(float(M.marks.police[0]) - 4, DEEP + 1.6, float(M.marks.police[1]) + 3), Vector3(float(M.marks.police[0]) + 3.5, DEEP + 1.1, float(M.marks.police[1]) - 2.5)],
 		["kwik", Vector3(float(M.marks.kwik.x) + 5, 1.7, float(M.marks.kwik.z) + 21), Vector3(float(M.marks.kwik.x), 2.6, float(M.marks.kwik.z))],
 		["car2", Vector3(-643.5, 1.4, 497), Vector3(-650.5, .7, 492)],
 		["car3", Vector3(-646, 1.4, 425), Vector3(-650.5, .7, 431)],
@@ -2358,9 +2727,11 @@ func _shoot(dir: String) -> void:
 			continue
 		var p: Vector3 = s[1]
 		var t: Vector3 = s[2]
-		cam.global_position = Vector3(p.x, hgt(p.x, p.z) + p.y, p.z)
-		cam.look_at(Vector3(t.x, hgt(t.x, t.z) + t.y, t.z))
+		cam.global_position = Vector3(p.x, hgt(p.x, p.z) + p.y, p.z) if p.y > -40 else p
+		cam.look_at(Vector3(t.x, hgt(t.x, t.z) + t.y, t.z) if p.y > -40 else t)
 		flakes.global_position = cam.global_position + Vector3(0, 11, 0)
+		flakes.visible = p.y > -40
+		speech.text = ""
 		for i in 70:
 			await get_tree().process_frame
 		await RenderingServer.frame_post_draw

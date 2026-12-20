@@ -34,6 +34,7 @@ func _ready() -> void:
 	nx = int(M.nx); nz = int(M.nz); G = float(M.G); x0 = float(M.bounds[0]); z0 = float(M.bounds[2])
 	_finer()
 	_sky()
+	_level_lots()
 	_road_prep()
 	_ground()
 	_roads()
@@ -175,6 +176,32 @@ func _finer() -> void:
 
 # Before anything is built: round off the sharp corners in every road, give each road an even
 # slope along its length, and level the ground under it so snow never pokes up through the tar.
+# A building on a slope ends up half buried. Flatten the ground under each one first.
+func _level_lots() -> void:
+	var H: Array = M.h
+	var spots := []
+	for h in M.houses:
+		spots.append([float(h[1]), float(h[2]), max(float(h[4]), float(h[5])) / 2 + 3.0])
+	for k in ["police", "store", "bakery", "townoff", "cumston", "fire", "leones"]:
+		spots.append([float(M.marks[k][0]), float(M.marks[k][1]), 14.0])
+	spots.append([float(M.marks.kwik.x), float(M.marks.kwik.z), 13.0])
+	spots.append([float(M.marks.home.x), float(M.marks.home.z), 9.0])
+	spots.append([-672.0, 261.6, 27.0])
+	spots.append([float(M.sites.north.x), float(M.sites.north.z), 22.0])
+	for sp in spots:
+		var y0 := hgt(sp[0], sp[1])
+		var r: float = sp[2]
+		var n := int(ceil((r + 8) / G))
+		var gx := int(round((float(sp[0]) - x0) / G)); var gz := int(round((float(sp[1]) - z0) / G))
+		for dz in range(-n, n + 1):
+			for dx in range(-n, n + 1):
+				var cx := gx + dx; var cz := gz + dz
+				if cx < 0 or cz < 0 or cx >= nx or cz >= nz:
+					continue
+				var d := Vector2(x0 + cx * G - float(sp[0]), z0 + cz * G - float(sp[1])).length()
+				var k: float = smoothstep(r + 8.0, r, d)
+				H[cz * nx + cx] = lerp(float(H[cz * nx + cx]), y0, k)
+
 func _near_seg(e: Vector2, a: Vector2, b: Vector2) -> Array:
 	# closest point to e on the stretch a-b: [distance, how far along 0..1]
 	var ab := b - a
@@ -434,7 +461,7 @@ func _houses() -> void:
 			"wreck": kind = "obarn"
 		i += 1
 		var n := _fit(kind)
-		n.position = Vector3(x, hgt(x, z) - .12, z)
+		n.position = Vector3(x, hgt(x, z) - .02, z)
 		n.rotation.y = ry + float(n.get_meta("turn"))
 		var sz: Vector3 = n.get_meta("size")
 		var body := StaticBody3D.new()
@@ -479,6 +506,14 @@ func _houses() -> void:
 					_glowput(bulbs[b % 4], Vector3(.09, .09, .09), n.position + F * (dp - .42) + Rt * (-wide / 2 + .3 + b * (wide - .6) / max(1, nb - 1)) + Vector3(0, 2.55 + .06 * sin(b * 1.3), 0))
 
 # ---------- Leone's ----------
+var swing: Array = []   # doors that open as you come up to them
+
+func _doors(dt: float) -> void:
+	for sw in swing:
+		var near: bool = Vector2(player.position.x - sw.mid.x, player.position.z - sw.mid.z).length() < 2.4 and absf(player.position.y - sw.mid.y) < 3
+		sw.ang = lerp(float(sw.ang), 1.45 if near else 0.0, min(1.0, dt * 5))
+		sw.node.rotation.y = sw.ang * sw.way
+
 func _diner() -> void:
 	var S := 1.15
 	var at: Array = M.marks.leones
@@ -493,6 +528,7 @@ func _diner() -> void:
 	var snow := StandardMaterial3D.new()
 	snow.albedo_color = Color(.86, .89, .95)
 	snow.roughness = .95
+	var outer := AABB(); var inner := AABB(); var entry: MeshInstance3D = null
 	for m: MeshInstance3D in d.find_children("*", "MeshInstance3D", true, false):
 		var n := String(m.name)
 		if n.begins_with("Bush") or n.begins_with("Background_Trees") or n.begins_with("Trees") or n.begins_with("Grass") or n.begins_with("Fences") or n.begins_with("Moss") or n.begins_with("Plants") or n.begins_with("guard_rails") or n.begins_with("Sewer") or n.begins_with("Asphalt_Asphalt") or n.begins_with("Asphalt_02") or n.begins_with("Lines"):
@@ -528,8 +564,67 @@ func _diner() -> void:
 		elif n.contains("Emissor"):
 			_glow(m, Color(1, .15, .1), 5.0)
 			_lamp(c + Vector3(.6, 0, 0), Color(1, .2, .12), 1.2, 9.0, false)
-		if not n.begins_with("Door_") and not n.begins_with("Glass_05") and not n.begins_with("Entry_") and box.size.length() > .5:
+		if n.begins_with("Door_03") or n.begins_with("Glass_05"):
+			m.visible = false
+			if n.begins_with("Glass_05"):
+				outer = box
+			elif n.contains("Metal"):
+				inner = box
+			continue
+		if n.begins_with("Entry_"):
+			entry = m
+		if not n.begins_with("Door_03") and not n.begins_with("Door_frame_03") and not n.begins_with("Glass_05") and not n.begins_with("Entry_") and box.size.length() > .5:
 			m.create_trimesh_collision()
+
+	if entry and outer.size.length() > .1:
+		var oc := outer.get_center()
+		_cut(entry, AABB(Vector3(oc.x - .4, outer.position.y - .3, oc.z - .64), Vector3(1.1, 2.25, 1.28)))
+		var fl := outer.position.y
+		_leaf(Vector3(oc.x, fl, oc.z - .76), .74, 1.0, 1.72)
+		_leaf(Vector3(oc.x, fl, oc.z + .76), -.74, -1.0, 1.72)
+	if inner.size.length() > .1:
+		var ic := inner.get_center()
+		_leaf(Vector3(ic.x, inner.position.y, ic.z - inner.size.z / 2), inner.size.z, 1.0, inner.size.y)
+
+# drop the triangles of a mesh that fall inside a box (world space)
+func _cut(m: MeshInstance3D, region: AABB) -> void:
+	var out := ArrayMesh.new()
+	for si in m.mesh.get_surface_count():
+		var arr: Array = m.mesh.surface_get_arrays(si)
+		var v: PackedVector3Array = arr[Mesh.ARRAY_VERTEX]
+		var idx: PackedInt32Array = arr[Mesh.ARRAY_INDEX] if arr[Mesh.ARRAY_INDEX] != null else PackedInt32Array()
+		if idx.is_empty():
+			for i in v.size():
+				idx.append(i)
+		var keep := PackedInt32Array()
+		for t in range(0, idx.size(), 3):
+			var mid: Vector3 = m.global_transform * ((v[idx[t]] + v[idx[t + 1]] + v[idx[t + 2]]) / 3.0)
+			if not region.has_point(mid):
+				keep.append(idx[t]); keep.append(idx[t + 1]); keep.append(idx[t + 2])
+		arr[Mesh.ARRAY_INDEX] = keep
+		out.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arr)
+		out.surface_set_material(si, m.mesh.surface_get_material(si))
+	m.mesh = out
+
+# one glass door leaf, hinged at a point, reaching `reach` metres along z, opening toward the street
+func _leaf(hinge: Vector3, reach: float, way: float, tall: float) -> void:
+	var pv := Node3D.new()
+	pv.position = hinge
+	add_child(pv)
+	var steel := Color(.55, .57, .6)
+	var mid := reach / 2
+	var glass := _box(pv, Vector3(.03, tall - .1, absf(reach) - .08), Vector3(0, tall / 2, mid), Color.WHITE)
+	var gm := StandardMaterial3D.new()
+	gm.albedo_color = Color(.6, .75, .8, .28)
+	gm.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	gm.roughness = .1
+	glass.material_override = gm
+	_box(pv, Vector3(.06, .07, absf(reach)), Vector3(0, tall - .03, mid), steel)
+	_box(pv, Vector3(.06, .1, absf(reach)), Vector3(0, .05, mid), steel)
+	_box(pv, Vector3(.06, tall, .06), Vector3(0, tall / 2, reach - signf(reach) * .03), steel)
+	_box(pv, Vector3(.06, tall, .06), Vector3(0, tall / 2, signf(reach) * .03), steel)
+	_box(pv, Vector3(.1, .04, .3), Vector3(.05, tall * .52, reach * .75), Color(.2, .2, .22))    # push bar
+	swing.append({"node": pv, "mid": hinge + Vector3(0, 1, mid), "ang": 0.0, "way": way})
 
 func _lamp(p: Vector3, col: Color, e: float, r: float, shadow: bool) -> void:
 	var l := OmniLight3D.new()
@@ -569,7 +664,7 @@ func _fire_station() -> void:
 	n.scale *= s
 	n.position = -Vector3(bb.get_center().x, bb.position.y, bb.get_center().z) * s
 	add_child(holder)
-	holder.position = Vector3(float(at[0]), hgt(at[0], at[1]) - .1, float(at[1]))
+	holder.position = Vector3(float(at[0]), hgt(at[0], at[1]) - .02, float(at[1]))
 	holder.rotation.y = PI / 2
 	for m: MeshInstance3D in n.find_children("*", "MeshInstance3D", true, false):
 		m.create_trimesh_collision()
@@ -654,7 +749,7 @@ func _building(kind: String, x: float, z: float, ry: float, height: float, sign:
 	var back: float = max(0.0, depth / 2 - 3.5)
 	x -= front.x * back
 	z -= front.z * back
-	n.position = Vector3(x, hgt(x, z) - .1, z)
+	n.position = Vector3(x, hgt(x, z) - .02, z)
 	n.rotation.y = ry + float(n.get_meta("turn"))
 	var body := StaticBody3D.new()
 	var cs := CollisionShape3D.new()
@@ -667,6 +762,13 @@ func _building(kind: String, x: float, z: float, ry: float, height: float, sign:
 	if not sign.is_empty():
 		_board(n.position + front * (depth / 2 + .3) + Vector3(0, 3.4, 0), ry, sign[0], sign[1], sign[2])
 		doors.append([n.position + front * (depth / 2 + .5), sign[3]])
+		var ap := Node3D.new()
+		ap.position = n.position + front * (depth / 2 + 5.2) + Vector3(0, .04, 0)
+		ap.rotation.y = ry
+		add_child(ap)
+		_box(ap, Vector3(max(depth, 12.0) + 6, .07, 10.4), Vector3.ZERO, Color(.3, .31, .34))
+		for li in range(-2, 3):
+			_box(ap, Vector3(.1, .08, 4.2), Vector3(li * 2.8, 0, 2.6), Color(.72, .72, .7))
 		if kind == "brick" or kind == "blue":
 			var aw := Node3D.new()
 			aw.position = n.position + front * (depth / 2 + 1.0) + Vector3(0, 2.6, 0)
@@ -722,20 +824,20 @@ func _kwik() -> void:
 	_box(root, Vector3(1.5, 1.55, .9), Vector3(-5.6, .78, 4.6), Color(.86, .87, .88))
 	_text(root, "ICE", Vector3(-5.6, 1.1, 5.07), 90, Color(.15, .25, .6), ["Rockwell", "Georgia"])
 	# the gas sign and one pump, out by the road
-	_box(root, Vector3(.2, 6.4, .2), Vector3(6.6, 3.2, 9.5), Color(.8, .8, .78))
-	_box(root, Vector3(2.9, 1.7, .18), Vector3(6.6, 6.3, 9.5), Color(.88, .87, .82))
-	_box(root, Vector3(1.6, 1.7, .16), Vector3(6.6, 3.7, 9.5), Color(.55, .07, .07))
+	_box(root, Vector3(.2, 6.4, .2), Vector3(6.6, 3.2, 7.4), Color(.8, .8, .78))
+	_box(root, Vector3(2.9, 1.7, .18), Vector3(6.6, 6.3, 7.4), Color(.88, .87, .82))
+	_box(root, Vector3(1.6, 1.7, .16), Vector3(6.6, 3.7, 7.4), Color(.55, .07, .07))
 	for side in [1.0, -1.0]:
-		var gs := _text(root, "KENNEBEC\nGAS", Vector3(6.6, 6.3, 9.5 + .1 * side), 80, Color(.62, .08, .08), ["Rockwell", "Georgia"])
-		var pr := _text(root, "REG\n1.09\nSUPER\n1.21", Vector3(6.6, 3.7, 9.5 + .09 * side), 64, Color(.95, .93, .88), ["Helvetica", "Arial"])
+		var gs := _text(root, "KENNEBEC\nGAS", Vector3(6.6, 6.3, 7.4 + .1 * side), 80, Color(.62, .08, .08), ["Rockwell", "Georgia"])
+		var pr := _text(root, "REG\n1.09\nSUPER\n1.21", Vector3(6.6, 3.7, 7.4 + .09 * side), 64, Color(.95, .93, .88), ["Helvetica", "Arial"])
 		gs.line_spacing = -14
 		if side < 0:
 			gs.rotation.y = PI; pr.rotation.y = PI
-	_box(root, Vector3(.75, 1.6, .5), Vector3(4.0, .8, 9.5), Color(.85, .85, .83))
-	_box(root, Vector3(.8, .35, .55), Vector3(4.0, 1.75, 9.5), Color(.6, .08, .08))
-	_box(root, Vector3(2.2, .16, 1.2), Vector3(3.2, .08, 9.5), Color(.5, .5, .5))
+	_box(root, Vector3(.75, 1.6, .5), Vector3(4.0, .8, 7.4), Color(.85, .85, .83))
+	_box(root, Vector3(.8, .35, .55), Vector3(4.0, 1.75, 7.4), Color(.6, .08, .08))
+	_box(root, Vector3(2.2, .16, 1.2), Vector3(3.2, .08, 7.4), Color(.5, .5, .5))
 	var body := StaticBody3D.new()
-	for c in [[Vector3(15, 4.2, 8), Vector3(0, 2.1, 0)], [Vector3(1.5, 1.55, .9), Vector3(-5.6, .78, 4.6)], [Vector3(.75, 1.7, .5), Vector3(4.0, .85, 9.5)], [Vector3(.25, 6, .25), Vector3(6.6, 3, 9.5)]]:
+	for c in [[Vector3(15, 4.2, 8), Vector3(0, 2.1, 0)], [Vector3(1.5, 1.55, .9), Vector3(-5.6, .78, 4.6)], [Vector3(.75, 1.7, .5), Vector3(4.0, .85, 7.4)], [Vector3(.25, 6, .25), Vector3(6.6, 3, 7.4)]]:
 		var cs := CollisionShape3D.new()
 		var bs := BoxShape3D.new()
 		bs.size = c[0]
@@ -744,7 +846,7 @@ func _kwik() -> void:
 		body.add_child(cs)
 	root.add_child(body)
 	_lamp(root.position + Vector3(.6, 3.0, 6.0), Color(1, .84, .6), 1.8, 13.0, true)
-	_lamp(root.position + Vector3(6.6, 5.2, 10.6), Color(1, .9, .8), 1.0, 9.0, false)
+	_lamp(root.position + Vector3(6.6, 5.2, 8.5), Color(1, .9, .8), 1.0, 9.0, false)
 	doors.append([root.position + Vector3(.6, 0, 4.6), "The bell over the door rings. Nobody at the register. The coffee pot is full and still hot."])
 
 # ---------- Monmouth Academy, from Seth's photo ----------
@@ -1185,6 +1287,7 @@ func _dog(dt: float) -> void:
 				break
 
 # ---------- yards, poles, walls: the things between the houses ----------
+var extra_trees: Array = []   # [x, z, kind, height]: evergreens the yards ask for
 var bat := {}      # colour + map square -> box transforms, drawn in one go per colour
 var rgrid := {}    # 4 m squares on or beside a road
 var hgrid := {}    # 4 m squares under a house
@@ -1243,11 +1346,34 @@ func _fence(col: Color, a: Vector2, b: Vector2) -> void:
 	for i in n + 1:
 		var q := a.lerp(b, float(i) / n)
 		var g := _g(q.x, q.y)
+		if _road_gap(q.x, q.y) < 1.5:
+			last = Vector3.ZERO
+			continue
 		_put(col, Vector3(.11, 1.05, .11), g + Vector3(0, .5, 0))
-		if i > 0:
+		if i > 0 and last != Vector3.ZERO:
 			_bar(col, last + Vector3(0, .42, 0), g + Vector3(0, .42, 0), .09, .04)
 			_bar(col, last + Vector3(0, .85, 0), g + Vector3(0, .85, 0), .09, .04)
 		last = g
+
+var rcell := {}   # road points in 8 m squares, for "how far is this from tar"
+func _road_gap(x: float, z: float, skip := -1) -> float:
+	# metres from the edge of the nearest road (negative: on it)
+	if rcell.is_empty():
+		for r in M.roads:
+			for p in r.P:
+				var key := Vector2i(int(floor(float(p[0]) / 8.0)), int(floor(float(p[1]) / 8.0)))
+				if not rcell.has(key):
+					rcell[key] = []
+				rcell[key].append([float(p[0]), float(p[1]), float(r.w) / 2, int(r.i)])
+	var best := 99.0
+	var cx := int(floor(x / 8.0)); var cz := int(floor(z / 8.0))
+	for a in range(-2, 3):
+		for b in range(-2, 3):
+			for q in rcell.get(Vector2i(cx + a, cz + b), []):
+				if q[3] == skip:
+					continue
+				best = min(best, Vector2(x - q[0], z - q[1]).length() - q[2])
+	return best
 
 func _glowput(col: Color, size: Vector3, pos: Vector3, ry := 0.0) -> void:
 	var key := "%s|%d|%d|g" % [col.to_html(false), int(floor(pos.x / 120.0)), int(floor(pos.z / 120.0))]
@@ -1332,7 +1458,7 @@ func _yards() -> void:
 		# two bare trees in every yard that has room
 		for t in 5:
 			var tp: Vector2 = c + f * (d / 2 + rng.randf_range(3, 9)) * (1.0 if t % 2 == 0 else -1.0) - rt * side * (w / 2 + rng.randf_range(1.5, 6)) * (1.0 if t < 3 else -1.0) + (rt * rng.randf_range(-8, 8) if t == 4 else Vector2.ZERO)
-			if not _in(rgrid, tp.x, tp.y) and not _in(hgrid, tp.x, tp.y) and hgt(tp.x, tp.y) > float(M.icey) + .4:
+			if _road_gap(tp.x, tp.y) > 2.5 and not _in(hgrid, tp.x, tp.y) and hgt(tp.x, tp.y) > float(M.icey) + .4:
 				_bare(_g(tp.x, tp.y, -.1), rng.randf_range(7, 11), rng)
 				_keep_clear(tp.x, tp.y, 3.0)
 		if kind == "wreck" or kind == "obarn":
@@ -1372,9 +1498,9 @@ func _yards() -> void:
 				var q0 := door.lerp(meet, float(i) / pn); var q1 := door.lerp(meet, float(i + 1) / pn)
 				_bar(Color(.72, .73, .76), _g(q0.x, q0.y, .03), _g(q1.x, q1.y, .03), .04, .7)
 			# a garage at the top of the driveway
-			if hi % 3 == 0 and kind != "mobile" and kind != "trailer":
+			if hi % 3 != 1 and kind != "mobile" and kind != "trailer":
 				var gp0 := b + dv * 4.8
-				if not _in(rgrid, gp0.x, gp0.y) and not _in(hgrid, gp0.x, gp0.y):
+				if _road_gap(gp0.x, gp0.y) > 6.0 and not _in(hgrid, gp0.x, gp0.y):
 					_garage(sheds, gp0, atan2(-dv.x, -dv.y), paint[(hi + 2) % paint.size()], false)
 			# a car in some of them
 			var len := a.distance_to(b)
@@ -1390,9 +1516,9 @@ func _yards() -> void:
 			_put([Color(.1, .1, .11), Color(.75, .76, .78), Color(.14, .25, .17), Color(.45, .1, .08)][hi % 4], Vector3(.2, .22, .46), mg + Vector3(0, 1.18, 0), atan2(toh.x, toh.y))
 			_put(snow, Vector3(.22, .05, .48), mg + Vector3(0, 1.31, 0), atan2(toh.x, toh.y))
 		# a shed, a woodpile, a gas tank, a fence: each house gets a different handful
-		if hi % 3 != 1:
+		if true:
 			var sp := c - f * (d / 2 + 4.5) - rt * side * (w / 2 - 1.0)
-			if not _in(rgrid, sp.x, sp.y) and not _in(hgrid, sp.x, sp.y):
+			if _road_gap(sp.x, sp.y) > 4.0 and not _in(hgrid, sp.x, sp.y):
 				var sg := _g(sp.x, sp.y, -.05)
 				var col: Color = paint[hi % paint.size()]
 				_put(col, Vector3(2.7, 2.2, 3.3), sg + Vector3(0, 1.1, 0), ry)
@@ -1409,40 +1535,40 @@ func _yards() -> void:
 		if hi % 2 == 0:
 			var wp := c - rt * side * (w / 2 + .8) - f * 1.0
 			var wg := _g(wp.x, wp.y)
-			_put(Color(.3, .21, .14), Vector3(.6, 1.0, 2.8), wg + Vector3(0, .45, 0), ry)
-			_put(snow, Vector3(.7, .12, 2.9), wg + Vector3(0, 1.0, 0), ry)
+			if _road_gap(wp.x, wp.y) > 2.0:
+				_put(Color(.3, .21, .14), Vector3(.6, 1.0, 2.8), wg + Vector3(0, .45, 0), ry)
+				_put(snow, Vector3(.55, .06, 2.6), wg + Vector3(0, .97, 0), ry)
 		if hi % 4 == 1:
 			var gp := c - rt * side * (w / 2 + 1.1) + f * 1.5
-			_put(Color(.82, .83, .84), Vector3(.6, .6, 1.4), _g(gp.x, gp.y, .55), ry)
-			_put(Color(.3, .3, .3), Vector3(.1, .3, 1.0), _g(gp.x, gp.y, .15), ry)
-		if hi % 5 < 2 and far < 40:
+			if _road_gap(gp.x, gp.y) > 2.0:
+				_put(Color(.6, .62, .63), Vector3(.6, .6, 1.4), _g(gp.x, gp.y, .55), ry)
+				_put(Color(.3, .3, .3), Vector3(.1, .3, 1.0), _g(gp.x, gp.y, .15), ry)
+		if hi % 2 == 0 and far < 60:
 			# a fence along the road side of the yard, away from the driveway
 			var fa := c + f * (d / 2 + 3.5) - rt * side * 1.0
 			var fb := c + f * (d / 2 + 3.5) - rt * side * (w / 2 + 7.0)
 			var fc := fb - f * (d + 5.0)
-			if not _in(rgrid, fa.x, fa.y) and not _in(rgrid, fb.x, fb.y) and not _in(rgrid, fc.x, fc.y):
+			if true:
 				var fcol := Color(.82, .82, .78) if hi % 5 == 0 else Color(.36, .31, .27)
 				_fence(fcol, fa, fb)
 				_fence(fcol, fb, fc)
 		var green := Color(.08, .16, .1)
-		if hi % 4 == 2:
+		if hi % 2 == 1:
 			# an evergreen hedge down the side of the lot
 			var h0 := c + f * (d / 2 + 4.0) - rt * side * (w / 2 + 6.5)
 			for i in int((d + 9) / 1.1):
 				var hp := h0 - f * (i * 1.1)
-				if _in(rgrid, hp.x, hp.y) or _in(hgrid, hp.x, hp.y):
+				if _road_gap(hp.x, hp.y) < 1.8 or _in(hgrid, hp.x, hp.y):
 					continue
-				var hh := rng.randf_range(1.1, 1.5)
-				_put(green, Vector3(1.0, hh, 1.25), _g(hp.x, hp.y, hh / 2 - .1), ry + rng.randf_range(-.15, .15))
-				_put(snow, Vector3(.75, .07, 1.0), _g(hp.x, hp.y, hh - .08), ry)
+				extra_trees.append([hp.x, hp.y, 1, rng.randf_range(2.0, 3.0)])
 		for e: float in [-1.0, 1.0]:
 			# shrubs against the front of the house
 			if (hi + int(e)) % 3 == 0:
 				continue
 			var sb := c + f * (d / 2 + .9) + rt * e * (w / 2 - 1.2)
-			_put(green, Vector3(1.0, .75, 1.0), _g(sb.x, sb.y, .3), ry)
-			_put(green, Vector3(1.0, .7, 1.0), _g(sb.x, sb.y, .32), ry + PI / 4)
-			_put(snow, Vector3(.55, .06, .55), _g(sb.x, sb.y, .7), ry + .4)
+			if _road_gap(sb.x, sb.y) < 1.5:
+				continue
+			extra_trees.append([sb.x, sb.y, 1, rng.randf_range(1.2, 1.9)])
 		if kind == "farm" and hi % 2 == 0:
 			var bp := c - f * (d / 2 + 13.0) + rt * side * 6.0
 			var clear := true
@@ -1455,7 +1581,7 @@ func _yards() -> void:
 		if hi % 7 == 3:
 			# a boat under a tarp for the winter
 			var tp2 := c - rt * side * (w / 2 + 3.4) - f * 1.0
-			if not _in(rgrid, tp2.x, tp2.y) and not _in(hgrid, tp2.x + rt.x * side * -1.5, tp2.y + rt.y * side * -1.5):
+			if _road_gap(tp2.x, tp2.y) > 3.0 and not _in(hgrid, tp2.x + rt.x * side * -1.5, tp2.y + rt.y * side * -1.5):
 				var tarp := Color(.2, .28, .4) if hi % 2 == 0 else Color(.3, .33, .3)
 				_put(tarp, Vector3(1.7, .8, 4.2), _g(tp2.x, tp2.y, .8), ry)
 				_put(tarp, Vector3(1.2, .75, 1.2), _g(tp2.x + f.x * 2.1, tp2.y + f.y * 2.1, .8), ry + PI / 4)
@@ -1464,7 +1590,7 @@ func _yards() -> void:
 		if hi % 6 == 4:
 			# a swing set out back
 			var sw := c - f * (d / 2 + 6.5) + rt * side * 2.0
-			if not _in(rgrid, sw.x, sw.y) and not _in(hgrid, sw.x, sw.y):
+			if _road_gap(sw.x, sw.y) > 3.0 and not _in(hgrid, sw.x, sw.y):
 				var metal := Color(.42, .2, .17)
 				var L := _g(sw.x - rt.x * 1.4, sw.y - rt.y * 1.4, 2.1); var Rr := _g(sw.x + rt.x * 1.4, sw.y + rt.y * 1.4, 2.1)
 				_bar(metal, L, Rr, .07)
@@ -1479,7 +1605,7 @@ func _yards() -> void:
 		if hi % 5 == 3:
 			# a clothesline, a frozen shirt or two still on it
 			var cl := c - f * (d / 2 + 4.0) - rt * side * 1.0
-			if not _in(rgrid, cl.x, cl.y) and not _in(hgrid, cl.x, cl.y):
+			if _road_gap(cl.x, cl.y) > 4.0 and not _in(hgrid, cl.x, cl.y):
 				var e0 := _g(cl.x - rt.x * 3, cl.y - rt.y * 3, 0); var e1 := _g(cl.x + rt.x * 3, cl.y + rt.y * 3, 0)
 				for en: Vector3 in [e0, e1]:
 					_put(Color(.3, .24, .18), Vector3(.1, 1.9, .1), en + Vector3(0, .95, 0))
@@ -1493,11 +1619,51 @@ func _yards() -> void:
 		var sx := x0 + 10
 		while sx < x0 + (nx - 1) * G - 10:
 			var px := sx + rng.randf_range(-5, 5); var pz := sz + rng.randf_range(-5, 5)
-			sx += 11.0
-			if rng.randf() < .35 or _in(rgrid, px, pz) or _in(hgrid, px, pz) or hgt(px, pz) < float(M.icey) + .4:
+			sx += 7.0
+			if rng.randf() < .3 or _road_gap(px, pz) < 2.0 or _in(hgrid, px, pz) or taken.has(Vector2i(int(floor(px / 4.0)), int(floor(pz / 4.0)))) or hgt(px, pz) < float(M.icey) + .4:
 				continue
 			_bare(_g(px, pz, -.1), rng.randf_range(2.2, 5.5), rng, false)
-		sz += 11.0
+		sz += 7.0
+	sz = z0 + 12
+	while sz < z0 + (nz - 1) * G - 12:
+		var sx := x0 + 12
+		while sx < x0 + (nx - 1) * G - 12:
+			var px := sx + rng.randf_range(-6, 6); var pz := sz + rng.randf_range(-6, 6)
+			sx += 15.0
+			if rng.randf() < .35 or _road_gap(px, pz) < 3.0 or _in(hgrid, px, pz) or taken.has(Vector2i(int(floor(px / 4.0)), int(floor(pz / 4.0)))) or hgt(px, pz) < float(M.icey) + .4:
+				continue
+			_bare(_g(px, pz, -.1), rng.randf_range(7, 12), rng)
+			_keep_clear(px, pz, 2.5)
+		sz += 15.0
+	# brush, dead grass and stones, so the ground between things is never a bare sheet
+	var brush := Color(.13, .15, .11); var straw := Color(.5, .45, .3); var stone := Color(.33, .33, .35)
+	sz = z0 + 6
+	while sz < z0 + (nz - 1) * G - 6:
+		var sx := x0 + 6
+		while sx < x0 + (nx - 1) * G - 6:
+			var px := sx + rng.randf_range(-2.4, 2.4); var pz := sz + rng.randf_range(-2.4, 2.4)
+			sx += 5.0
+			var roll := rng.randf()
+			if roll < .3 or _road_gap(px, pz) < 1.2 or _in(hgrid, px, pz) or taken.has(Vector2i(int(floor(px / 4.0)), int(floor(pz / 4.0)))) or hgt(px, pz) < float(M.icey) + .3:
+				continue
+			var g := _g(px, pz)
+			var a := rng.randf() * TAU
+			if roll < .62:
+				# a tuft of dead grass standing out of the snow
+				for t in 4:
+					var lean := Vector3(cos(a + t * 1.7) * .35, 1, sin(a + t * 1.7) * .35).normalized()
+					_bar(straw, g, g + lean * rng.randf_range(.45, .95), .035)
+			elif roll < .93:
+				# a leafless shrub: a fan of twigs
+				var bh := rng.randf_range(.8, 1.7)
+				var twig := Color(.2, .14, .11) if roll < .8 else Color(.38, .12, .1)
+				for t in 9:
+					var tw := Vector3(cos(a + t * 2.4) * rng.randf_range(.25, .7), 1, sin(a + t * 2.4) * rng.randf_range(.25, .7)).normalized()
+					_bar(twig, g, g + tw * bh * rng.randf_range(.6, 1.0), .03)
+			else:
+				var rs := rng.randf_range(.6, 1.6)
+				_putb(stone, Basis(Vector3(.3, 1, .2).normalized(), a) * Basis.from_scale(Vector3(rs, rs * .6, rs * .8)), g + Vector3(0, rs * .12, 0))
+		sz += 5.0
 	# bare trees lining the roads through town
 	for r in R:
 		var P: Array = r.P
@@ -1506,12 +1672,12 @@ func _yards() -> void:
 		for i in range(4, P.size() - 4):
 			var p := Vector2(P[i][0], P[i][1])
 			run += p.distance_to(Vector2(P[i - 1][0], P[i - 1][1]))
-			if run < 16:
+			if run < 10:
 				continue
-			run = rng.randf_range(-4, 4)
+			run = rng.randf_range(-3, 3)
 			var dir := (Vector2(P[i + 1][0], P[i + 1][1]) - Vector2(P[i - 1][0], P[i - 1][1])).normalized()
 			var at := p + Vector2(-dir.y, dir.x) * (w + rng.randf_range(5.5, 8.0)) * (1.0 if i % 2 == 0 else -1.0)
-			if _in(rgrid, at.x, at.y) or _in(hgrid, at.x, at.y) or hgt(at.x, at.y) < float(M.icey) + .4:
+			if _road_gap(at.x, at.y) < 2.5 or _in(hgrid, at.x, at.y) or hgt(at.x, at.y) < float(M.icey) + .4:
 				continue
 			_bare(_g(at.x, at.y, -.1), rng.randf_range(8, 12), rng)
 			_keep_clear(at.x, at.y, 3.0)
@@ -1604,6 +1770,9 @@ func _yards() -> void:
 			var dir := (Vector2(MP[i + 1][0], MP[i + 1][1]) - Vector2(MP[i - 1][0], MP[i - 1][1])).normalized()
 			var s := Vector2(-dir.y, dir.x) * e
 			var a := p + s * (mw + 2.7); var b := p + s * (mw + 4.5)
+			if _road_gap(b.x, b.y, 1) < 2.0 or _road_gap(a.x, a.y, 1) < 2.0:
+				first = true
+				continue
 			walk.set_normal(Vector3.UP); walk.add_vertex(_g(a.x, a.y, .05))
 			walk.set_normal(Vector3.UP); walk.add_vertex(_g(b.x, b.y, .05))
 			if not first:
@@ -1631,6 +1800,9 @@ func _yards() -> void:
 			var dir := (Vector2(MP[i + 1][0], MP[i + 1][1]) - Vector2(MP[i - 1][0], MP[i - 1][1])).normalized()
 			var s := Vector2(-dir.y, dir.x) * e
 			var k := p + s * (mw + 2.62)
+			if _road_gap(k.x, k.y, 1) < 2.5 or _road_gap(k.x + s.x * 2, k.y + s.y * 2, 1) < 2.5:
+				have = false
+				continue
 			if have:
 				_bar(kerb, _g(prevk.x, prevk.y, .07), _g(k.x, k.y, .07), .16, .24)
 				run2 += k.distance_to(prevk)
@@ -1883,7 +2055,7 @@ func _trees() -> void:
 	for p in M.rail:
 		_keep_clear(p[0], p[1], 5.0)
 	for h in M.houses:
-		_keep_clear(h[1], h[2], 9.0)
+		_keep_clear(h[1], h[2], 7.0)
 	for r in M.mapr:
 		_keep_clear(float(r[0]) + float(r[2]) / 2, float(r[1]) + float(r[3]) / 2, max(float(r[2]), float(r[3])) / 2 + 7)
 	var kinds := [_parts("res://assets/nature/pine.glb", 1.0), _parts("res://assets/nature/spruce.glb", 1.0), _parts("res://assets/nature/deadpine.glb", 1.0)]
@@ -1900,18 +2072,18 @@ func _trees() -> void:
 	while z < z0 + (nz - 1) * G - 4:
 		var x := x0 + 4
 		while x < x0 + (nx - 1) * G - 4:
-			var px := x + rng.randf_range(-3, 3)
+			var px := x + rng.randf_range(-2.5, 2.5)
 			var pz := z + rng.randf_range(-3, 3)
 			var roll := rng.randf()
 			var kroll := rng.randf()
 			var ht := rng.randf_range(.75, 1.25)
 			var turn := rng.randf() * TAU
-			x += 7.0
+			x += 5.5
 			var wi := int(clamp((pz - z0) / G, 0, nz - 1)) * nx + int(clamp((px - x0) / G, 0, nx - 1))
 			if float(W[wi]) < 6.0 or taken.has(Vector2i(int(floor(px / 4.0)), int(floor(pz / 4.0)))):
 				continue
 			var d := noise.get_noise_2d(px, pz)
-			if roll > clamp(.46 + d * 1.6, .2, .92):
+			if roll > clamp(.5 + d * 1.6, .4, .92):
 				continue
 			var k := 0 if kroll < .58 else (1 if kroll < .9 else 2)
 			var h: float = [12.0, 8.0, 10.0][k] * ht
@@ -1920,7 +2092,13 @@ func _trees() -> void:
 				cells[key] = []
 			cells[key].append(Transform3D(Basis(Vector3.UP, turn).scaled(Vector3.ONE * h), Vector3(px, hgt(px, pz) - .15, pz)))
 			count += 1
-		z += 7.0
+		z += 5.5
+	for et in extra_trees:
+		var ek := Vector3i(int(floor(float(et[0]) / CH)), int(floor(float(et[1]) / CH)), int(et[2]))
+		if not cells.has(ek):
+			cells[ek] = []
+		cells[ek].append(Transform3D(Basis(Vector3.UP, rng.randf() * TAU).scaled(Vector3.ONE * float(et[3])), Vector3(et[0], hgt(et[0], et[1]) - .1, et[1])))
+		count += 1
 	for key: Vector3i in cells:
 		var centre := Vector3((key.x + .5) * CH, 0, (key.y + .5) * CH)
 		var L: Array = cells[key]
@@ -2134,6 +2312,19 @@ func _npc(nm: String, x: float, z: float, ry: float, coat: Color, lines: Array) 
 	folk.append(f)
 	return f
 
+# a spot beside Main Street at this far south, so many metres east of its middle
+func _side(z: float, off: float) -> Vector2:
+	var P: Array = M.roads[1].P
+	var bi := 1
+	for i in range(1, P.size() - 1):
+		if absf(float(P[i][1]) - z) < absf(float(P[bi][1]) - z):
+			bi = i
+	var d := (Vector2(P[bi + 1][0], P[bi + 1][1]) - Vector2(P[bi - 1][0], P[bi - 1][1])).normalized()
+	var n := Vector2(-d.y, d.x)
+	if n.x < 0:
+		n = -n
+	return Vector2(P[bi][0], P[bi][1]) + n * off
+
 func _people() -> void:
 	var mk: Dictionary = M.marks
 	var chief := _npc("Chief Annese", 0, 0, 0.0, Color(.62, .5, .38), ["Sit down a minute. You came in on foot? From which way?", "No wallet, no licence, no name. I've had the job nineteen years and that's a first for December.", "Stay in town where I can find you. And stay off the ice after dark.", "If you remember anything, anything at all, you come and tell me before you tell anybody else."])
@@ -2141,12 +2332,12 @@ func _people() -> void:
 	_hat(chief[0])
 	var clerk := _npc("Kwik Shop clerk", 0, 0, -PI / 2, Color(.75, .4, .35), ["Coffee's fresh. Made it an hour ago. Or yesterday. The clock's been funny.", "You want Italians, they're by the door. Take them. Nobody's paying this week.", "Annese was in asking about you. Before you got here. I thought that was strange too.", "Don't go down to the beach. That's not advice, it's just what people have stopped doing."])
 	clerk[0].position = Vector3(float(mk.kwik.x) + 4.6, DEEP, float(mk.kwik.z) + 1.5)
-	_npc("Town clerk", float(mk.townoff[0]) - 9, float(mk.townoff[1]), -PI / 2, Color(.7, .6, .6), ["Office is closed till Monday. I only came by for the heat bill.", "Every deed in this town is in that building. Births, too. You could look yourself up, if you had a name to give me.", "Somebody paid the taxes on the old Academy Road place in cash. Left it in the night box. No note."])
-	_npc("Girl from the bakery", float(mk.bakery[0]) - 8, float(mk.bakery[1]) + 1, -PI / 2, Color(.6, .8, 1), ["We're out of everything but molasses doughnuts. They're the best ones anyway.", "The Theater's dark till summer. You can hear the piano some nights, though.", "You were in Leone's all afternoon. People noticed."])
+	_npc("Town clerk", _side(mk.townoff[1], 7.8).x, float(mk.townoff[1]), -PI / 2, Color(.7, .6, .6), ["Office is closed till Monday. I only came by for the heat bill.", "Every deed in this town is in that building. Births, too. You could look yourself up, if you had a name to give me.", "Somebody paid the taxes on the old Academy Road place in cash. Left it in the night box. No note."])
+	_npc("Girl from the bakery", _side(float(mk.bakery[1]) + 1, 7.8).x, float(mk.bakery[1]) + 1, -PI / 2, Color(.6, .8, 1), ["We're out of everything but molasses doughnuts. They're the best ones anyway.", "The Theater's dark till summer. You can hear the piano some nights, though.", "You were in Leone's all afternoon. People noticed."])
 	# people out walking along the edge of Main Street and Academy Road
-	var coats := [Color(.8, .5, .4), Color(.5, .7, .5), Color(.8, .8, .6), Color(.6, .5, .8), Color(.9, .6, .7), Color(.5, .6, .6), Color(.75, .65, .5)]
+	var coats := [Color(.8, .5, .4), Color(.5, .7, .5), Color(.8, .8, .6), Color(.6, .5, .8), Color(.9, .6, .7), Color(.5, .6, .6), Color(.75, .65, .5), Color(.6, .6, .7), Color(.7, .5, .5), Color(.5, .55, .45), Color(.65, .6, .55), Color(.55, .5, .6)]
 	var k := 0
-	for spec in [[1, 5.4, .50], [1, -5.4, .58], [1, 5.4, .66], [1, -5.4, .42], [10, 4.6, .2], [10, -4.6, .5], [3, 5.2, .08]]:
+	for spec in [[1, 7.6, .50], [1, -7.6, .58], [1, 7.6, .66], [1, -7.6, .44], [1, 7.6, .4], [1, -7.6, .52], [10, 6.0, .2], [10, -6.0, .5], [3, 6.0, .08], [9, 6.0, .1], [13, 6.0, .3], [11, -6.0, .3]]:
 		var P: Array = []
 		for r in M.roads:
 			if int(r.i) == spec[0]:
@@ -2157,8 +2348,8 @@ func _people() -> void:
 			var d := (Vector2(P[i + 1][0], P[i + 1][1]) - Vector2(P[i - 1][0], P[i - 1][1])).normalized()
 			pts.append(Vector2(P[i][0], P[i][1]) + Vector2(-d.y, d.x) * spec[1])
 		var lines := [SAY[(k * 5) % SAY.size()], SAY[(k * 5 + 3) % SAY.size()], SAY[(k * 5 + 7) % SAY.size()]]
-		var f := _npc(["Man from the mill", "Neighbor", "Plow driver", "Stranger", "Man walking", "Churchgoer", "Night-shift man"][k], pts[0].x, pts[0].y, 0, coats[k], lines)
-		walkers.append({"f": f, "pts": pts, "at": float(k % 3) * 6.0, "dir": 1.0})
+		var f := _npc(["Man from the mill", "Neighbor", "Plow driver", "Stranger", "Man walking", "Churchgoer", "Night-shift man", "Mill hand", "Teacher", "Ice fisherman", "Selectman", "Paper boy's father"][k], pts[0].x, pts[0].y, 0, coats[k], lines)
+		walkers.append({"f": f, "pts": pts, "at": float(k % 3) * 6.0, "dir": 1.0 if k % 2 == 0 else -1.0, "wait": 0.0, "sp": 1.05 + .12 * (k % 4), "next": 14.0 + k * 3.0})
 		k += 1
 
 func _walkers(dt: float) -> void:
@@ -2173,10 +2364,22 @@ func _walkers(dt: float) -> void:
 				ap.play("m/idle", .3)
 			continue
 		var pts: PackedVector2Array = wk.pts
-		wk.at += wk.dir * 1.25 * dt / 3.6    # points are about 3.6 m apart
+		# the round: walk the block, stop now and then to look about, wait at each end, turn back
+		wk.next -= dt
+		if wk.next <= 0:
+			wk.wait = 3.0 + fmod(wk.at * 7.0, 4.0)
+			wk.next = 18.0 + fmod(wk.at * 13.0, 20.0)
+		if wk.wait > 0:
+			wk.wait -= dt
+			if ap.current_animation == "m/walk":
+				ap.speed_scale = 1.0
+				ap.play("m/idle", .3)
+			continue
+		wk.at += wk.dir * wk.sp * dt / 2.3    # points are about 2.3 m apart
 		if wk.at >= pts.size() - 1.01 or wk.at <= 0:
 			wk.dir = -wk.dir
 			wk.at = clamp(wk.at, 0.0, pts.size() - 1.01)
+			wk.wait = 5.0 + fmod(wk.sp * 37.0, 5.0)
 		var i := int(wk.at)
 		var p := pts[i].lerp(pts[i + 1], wk.at - i)
 		var d: Vector2 = (pts[i + 1] - pts[i]) * wk.dir
@@ -2184,7 +2387,7 @@ func _walkers(dt: float) -> void:
 		body.rotation.y = atan2(d.x, d.y)
 		if ap.current_animation != "m/walk":
 			ap.play("m/walk", .3)
-			ap.speed_scale = 1.25 / pace.walk
+			ap.speed_scale = wk.sp / pace.walk
 
 const U := .67   # the screen is 854 wide now, not 1280
 
@@ -2996,6 +3199,7 @@ func _physics_process(dt: float) -> void:
 	if chart.visible:
 		chart.queue_redraw()
 	_dog(dt)
+	_doors(dt)
 	if blink_mat:
 		var on := fmod(Time.get_ticks_msec() / 1000.0, 1.3) < .65
 		blink_mat.emission_energy_multiplier = 4.0 if on else .15
@@ -3134,6 +3338,10 @@ func _shoot(dir: String) -> void:
 		var t: Vector3 = s[2]
 		cam.global_position = Vector3(p.x, hgt(p.x, p.z) + p.y, p.z) if p.y > -40 else p
 		cam.look_at(Vector3(t.x, hgt(t.x, t.z) + t.y, t.z) if p.y > -40 else t)
+		if String(s[0]).begins_with("door_"):
+			player.position = Vector3(lx - 4.0, hgt(lx, lz) + .3, lz - .6)
+			for q in 30:
+				_doors(.1)
 		if s[0] == "dog":
 			dog.position = Vector3(lx + 1.5, hgt(lx + 1.5, lz + 2.5), lz + 2.5)
 			dog.rotation.y = .9

@@ -41,6 +41,7 @@ func _ready() -> void:
 	_diner()
 	_fire_station()
 	_downtown()
+	_yards()
 	_cars()
 	_load_anims()
 	_people()
@@ -682,6 +683,311 @@ func _kwik() -> void:
 	_lamp(root.position + Vector3(.6, 3.0, 6.0), Color(1, .84, .6), 1.8, 13.0, true)
 	_lamp(root.position + Vector3(6.6, 5.2, 10.6), Color(1, .9, .8), 1.0, 9.0, false)
 	doors.append([root.position + Vector3(.6, 0, 4.6), "The bell over the door rings. Nobody at the register. The coffee pot is full and still hot."])
+
+# ---------- yards, poles, walls: the things between the houses ----------
+var bat := {}      # colour + map square -> box transforms, drawn in one go per colour
+var rgrid := {}    # 4 m squares on or beside a road
+var hgrid := {}    # 4 m squares under a house
+var lots := {}     # 4 m squares inside somebody's yard
+
+func _put(col: Color, size: Vector3, pos: Vector3, ry := 0.0) -> void:
+	_putb(col, Basis(Vector3.UP, ry) * Basis.from_scale(size), pos)
+
+func _putb(col: Color, b: Basis, pos: Vector3) -> void:
+	var key := "%s|%d|%d" % [col.to_html(false), int(floor(pos.x / 120.0)), int(floor(pos.z / 120.0))]
+	if not bat.has(key):
+		bat[key] = []
+	bat[key].append(Transform3D(b, pos))
+
+# a bar from a to b
+func _bar(col: Color, a: Vector3, b: Vector3, thick: float, wide := -1.0) -> void:
+	var d := b - a
+	if d.length() < .01:
+		return
+	var up := Vector3.UP if absf(d.normalized().y) < .95 else Vector3.RIGHT
+	_putb(col, Basis.looking_at(d.normalized(), up) * Basis.from_scale(Vector3(wide if wide > 0 else thick, thick, d.length())), (a + b) / 2)
+
+func _mark(grid: Dictionary, x: float, z: float, r: float) -> void:
+	var n := int(ceil(r / 4.0))
+	for a in range(-n, n + 1):
+		for b in range(-n, n + 1):
+			if Vector2(a, b).length() * 4.0 <= r + 2.0:
+				grid[Vector2i(int(floor(x / 4.0)) + a, int(floor(z / 4.0)) + b)] = true
+
+func _in(grid: Dictionary, x: float, z: float) -> bool:
+	return grid.has(Vector2i(int(floor(x / 4.0)), int(floor(z / 4.0))))
+
+func _g(x: float, z: float, up := 0.0) -> Vector3:
+	return Vector3(x, hgt(x, z) + up, z)
+
+# a leafless maple: a trunk, five boughs, a few twigs each
+func _bare(p: Vector3, h: float, rng: RandomNumberGenerator) -> void:
+	var bark := Color(.17, .14, .13)
+	_put(bark, Vector3(.34, h * .45, .34), p + Vector3(0, h * .22, 0), rng.randf() * TAU)
+	for i in 5:
+		var a := rng.randf() * TAU
+		var el := rng.randf_range(.6, 1.15)
+		var s := p + Vector3(0, h * rng.randf_range(.3, .45), 0)
+		var dir := Vector3(cos(a) * cos(el), sin(el), sin(a) * cos(el))
+		var e := s + dir * h * rng.randf_range(.3, .5)
+		_bar(bark, s, e, .15)
+		for j in 2:
+			var a2 := a + rng.randf_range(-1.1, 1.1)
+			var from := s.lerp(e, .55 + j * .4)
+			_bar(bark, from, from + Vector3(cos(a2) * .6, rng.randf_range(.5, 1.0), sin(a2) * .6).normalized() * h * rng.randf_range(.16, .26), .07)
+
+func _fence(col: Color, a: Vector2, b: Vector2) -> void:
+	var n: int = max(1, int(a.distance_to(b) / 2.4))
+	var last := Vector3.ZERO
+	for i in n + 1:
+		var q := a.lerp(b, float(i) / n)
+		var g := _g(q.x, q.y)
+		_put(col, Vector3(.11, 1.05, .11), g + Vector3(0, .5, 0))
+		if i > 0:
+			_bar(col, last + Vector3(0, .42, 0), g + Vector3(0, .42, 0), .09, .04)
+			_bar(col, last + Vector3(0, .85, 0), g + Vector3(0, .85, 0), .09, .04)
+		last = g
+
+func _yards() -> void:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 264
+	var snow := Color(.86, .89, .95)
+	var slush := Color(.3, .32, .37)
+	var R: Array = M.roads
+	var W: Array = M.w
+	for r in R:
+		for p in r.P:
+			_mark(rgrid, p[0], p[1], float(r.w) / 2 + 2.5)
+	for h in M.houses:
+		_mark(hgrid, h[1], h[2], max(float(h[4]), float(h[5])) / 2)
+		_mark(lots, h[1], h[2], 17.0)
+	for k in ["police", "store", "bakery", "townoff", "cumston", "fire", "leones"]:
+		_mark(hgrid, M.marks[k][0], M.marks[k][1], 12.0)
+		_mark(lots, M.marks[k][0], M.marks[k][1], 20.0)
+	_mark(hgrid, M.marks.kwik.x, M.marks.kwik.z, 12.0)
+	_mark(lots, M.marks.kwik.x, M.marks.kwik.z, 22.0)
+	_mark(hgrid, M.sites.academy.x, M.sites.academy.z, 16.0)
+	_mark(hgrid, M.sites.north.x, M.sites.north.z, 20.0)
+	var paint := [Color(.4, .1, .08), Color(.33, .34, .33), Color(.16, .26, .18), Color(.8, .8, .76), Color(.28, .2, .14)]
+	var carcol := ["#5a1f22", "#27364a", "#b9b4a6", "#2f3d31", "#77797c", "#c8c4ba", "#3a2a22", "#1f1f22"]
+	var sheds := StaticBody3D.new()
+	add_child(sheds)
+	var hi := 0
+	var drivecars := 0
+	for h in M.houses:
+		hi += 1
+		var kind := String(h[0])
+		var x := float(h[1]); var z := float(h[2]); var ry := float(h[3])
+		var w := float(h[4]); var d := float(h[5])
+		var f := Vector2(sin(ry), cos(ry)); var rt := Vector2(cos(ry), -sin(ry))
+		var c := Vector2(x, z)
+		var side := 1.0 if hi % 2 == 0 else -1.0
+		# two bare trees in every yard that has room
+		for t in 2:
+			var tp: Vector2 = c + f * (d / 2 + rng.randf_range(3, 7)) * (1.0 if t == 0 else -1.0) - rt * side * (w / 2 + rng.randf_range(1.5, 5))
+			if not _in(rgrid, tp.x, tp.y) and not _in(hgrid, tp.x, tp.y) and hgt(tp.x, tp.y) > float(M.icey) + .4:
+				_bare(_g(tp.x, tp.y, -.1), rng.randf_range(7, 11), rng)
+				_keep_clear(tp.x, tp.y, 3.0)
+		if kind == "wreck" or kind == "obarn":
+			continue
+		# the nearest road, and the point on its edge
+		var bd := 1e9; var bq := Vector2.ZERO; var bw := 4.0
+		for r in R:
+			for p in r.P:
+				var dd := Vector2(float(p[0]) - x, float(p[1]) - z).length_squared()
+				if dd < bd:
+					bd = dd; bq = Vector2(p[0], p[1]); bw = float(r.w) / 2
+		var toh := (c - bq).normalized()
+		var along := Vector2(-toh.y, toh.x)
+		var far := sqrt(bd)
+		if far < 60:
+			# driveway from the road to beside the house
+			var a := bq + toh * (bw - .3) + along * side * (w / 2 + 2.2)
+			var b := c + rt * side * (w / 2 + 2.2) * signf(rt.dot(along) * 1.0 if absf(rt.dot(along)) > .3 else 1.0)
+			if b.distance_to(a) > far:
+				b = a + toh * max(6.0, far - bw - d / 2)
+			var n: int = max(1, int(a.distance_to(b) / 3.0))
+			for i in n:
+				var p0 := a.lerp(b, float(i) / n); var p1 := a.lerp(b, float(i + 1) / n)
+				_bar(slush, _g(p0.x, p0.y, .02), _g(p1.x, p1.y, .02), .06, 3.0)
+				_keep_clear((p0.x + p1.x) / 2, (p0.y + p1.y) / 2, 3.0)
+			# a car in some of them
+			var len := a.distance_to(b)
+			if len > 11 and int(h[7]) == 1 and hi % 3 != 0 and drivecars < 30:
+				var cp := a.lerp(b, clamp(1.0 - 4.0 / len, .5, .9))
+				var dir := (b - a).normalized()
+				M.parked.append([cp.x, cp.y, atan2(-dir.y, dir.x) + (PI if hi % 4 == 0 else 0.0), carcol[hi % carcol.size()]])
+				drivecars += 1
+			# mailbox at the end of the driveway
+			var mp := bq + toh * (bw + .9) + along * side * (w / 2 + 4.2)
+			var mg := _g(mp.x, mp.y)
+			_put(Color(.3, .22, .16), Vector3(.1, 1.1, .1), mg + Vector3(0, .55, 0))
+			_put([Color(.1, .1, .11), Color(.75, .76, .78), Color(.14, .25, .17), Color(.45, .1, .08)][hi % 4], Vector3(.2, .22, .46), mg + Vector3(0, 1.18, 0), atan2(toh.x, toh.y))
+			_put(snow, Vector3(.22, .05, .48), mg + Vector3(0, 1.31, 0), atan2(toh.x, toh.y))
+			# a ploughed heap either side of the driveway mouth; you walk through it, it is only snow
+			for e: float in [-1.0, 1.0]:
+				var hp := a + along * e * 2.6 + toh * 1.6
+				_put(snow, Vector3(2.0, .7, 1.6), _g(hp.x, hp.y, .1), rng.randf() * TAU)
+		# a shed, a woodpile, a gas tank, a fence: each house gets a different handful
+		if hi % 3 != 1:
+			var sp := c - f * (d / 2 + 4.5) - rt * side * (w / 2 - 1.0)
+			if not _in(rgrid, sp.x, sp.y) and not _in(hgrid, sp.x, sp.y):
+				var sg := _g(sp.x, sp.y, -.05)
+				var col: Color = paint[hi % paint.size()]
+				_put(col, Vector3(2.7, 2.2, 3.3), sg + Vector3(0, 1.1, 0), ry)
+				_put(snow, Vector3(3.1, .2, 3.7), sg + Vector3(0, 2.3, 0), ry)
+				_put(col * .5, Vector3(1.0, 1.7, .06), sg + Vector3(f.x * 1.66, .85, f.y * 1.66), ry)
+				var cs := CollisionShape3D.new()
+				var bs := BoxShape3D.new()
+				bs.size = Vector3(2.7, 2.4, 3.3)
+				cs.shape = bs
+				cs.position = sg + Vector3(0, 1.2, 0)
+				cs.rotation.y = ry
+				sheds.add_child(cs)
+				_keep_clear(sp.x, sp.y, 4.0)
+		if hi % 2 == 0:
+			var wp := c - rt * side * (w / 2 + .8) - f * 1.0
+			var wg := _g(wp.x, wp.y)
+			_put(Color(.3, .21, .14), Vector3(.6, 1.0, 2.8), wg + Vector3(0, .45, 0), ry)
+			_put(snow, Vector3(.7, .12, 2.9), wg + Vector3(0, 1.0, 0), ry)
+		if hi % 4 == 1:
+			var gp := c - rt * side * (w / 2 + 1.1) + f * 1.5
+			_put(Color(.82, .83, .84), Vector3(.6, .6, 1.4), _g(gp.x, gp.y, .55), ry)
+			_put(Color(.3, .3, .3), Vector3(.1, .3, 1.0), _g(gp.x, gp.y, .15), ry)
+		if hi % 5 < 2 and far < 40:
+			# a fence along the road side of the yard, away from the driveway
+			var fa := c + f * (d / 2 + 3.5) - rt * side * 1.0
+			var fb := c + f * (d / 2 + 3.5) - rt * side * (w / 2 + 7.0)
+			var fc := fb - f * (d + 5.0)
+			if not _in(rgrid, fa.x, fa.y) and not _in(rgrid, fb.x, fb.y) and not _in(rgrid, fc.x, fc.y):
+				var fcol := Color(.82, .82, .78) if hi % 5 == 0 else Color(.36, .31, .27)
+				_fence(fcol, fa, fb)
+				_fence(fcol, fb, fc)
+	# utility poles down one side of every road, three wires between them
+	var wood := Color(.2, .16, .13)
+	var wire := Color(.05, .05, .06)
+	for r in R:
+		var P: Array = r.P
+		var w := float(r.w) / 2
+		var run := 20.0
+		var prev: Array = []
+		for i in range(2, P.size() - 2):
+			var p := Vector2(P[i][0], P[i][1])
+			run += p.distance_to(Vector2(P[i - 1][0], P[i - 1][1]))
+			if run < 42:
+				continue
+			var dir := (Vector2(P[i + 1][0], P[i + 1][1]) - Vector2(P[i - 1][0], P[i - 1][1])).normalized()
+			var s := Vector2(-dir.y, dir.x)
+			var at := p - s * (w + 3.6)
+			var bad := _in(hgrid, at.x, at.y)
+			for o in R:
+				if o == r or bad:
+					continue
+				for q in o.P:
+					if absf(float(q[0]) - at.x) < 8 and absf(float(q[1]) - at.y) < 8:
+						bad = true
+						break
+			if bad:
+				continue
+			run = 0.0
+			var g := _g(at.x, at.y, -.2)
+			_put(wood, Vector3(.26, 9.4, .26), g + Vector3(0, 4.7, 0))
+			_put(wood, Vector3(.12, .12, 2.3), g + Vector3(0, 8.6, 0), atan2(dir.x, dir.y))
+			_put(Color(.5, .52, .55), Vector3(.5, .7, .5), g + Vector3(s.x * .35, 7.2, s.y * .35))
+			var ends := [g + Vector3(s.x, 8.72, s.y), g + Vector3(0, 8.72, 0), g + Vector3(-s.x, 8.72, -s.y)]
+			if not prev.is_empty() and ends[1].distance_to(prev[1]) < 75:
+				for k in 3:
+					var mid: Vector3 = (ends[k] + prev[k]) / 2 - Vector3(0, .55, 0)   # the wires sag
+					_bar(wire, prev[k], mid, .035)
+					_bar(wire, mid, ends[k], .035)
+			prev = ends
+			_keep_clear(at.x, at.y, 3.0)
+	# fieldstone walls along the country roads
+	var wn := FastNoiseLite.new()
+	wn.seed = 17
+	wn.frequency = .011
+	for r in R:
+		if int(r.i) == 1:
+			continue
+		var P: Array = r.P
+		var w := float(r.w) / 2
+		for e: float in [-1.0, 1.0]:
+			for i in range(10, P.size() - 10):
+				var p := Vector2(P[i][0], P[i][1]); var q := Vector2(P[i + 1][0], P[i + 1][1])
+				if wn.get_noise_2d(p.x + e * 300, p.y) < .12:
+					continue
+				var dir := (q - p).normalized()
+				var s := Vector2(-dir.y, dir.x) * e * (w + 4.6)
+				var a := p + s; var b := q + s
+				var m := (a + b) / 2
+				if _in(lots, m.x, m.y) or _in(hgrid, m.x, m.y) or hgt(m.x, m.y) < float(M.icey) + .4:
+					continue
+				var close := false
+				for o in R:
+					if o == r or close:
+						continue
+					for oq in o.P:
+						if absf(float(oq[0]) - m.x) < 9 and absf(float(oq[1]) - m.y) < 9:
+							close = true
+							break
+				if close:
+					continue
+				var ht := rng.randf_range(.5, .78)
+				var grey := Color(.3, .3, .32) if i % 2 == 0 else Color(.24, .245, .26)
+				_bar(grey, _g(a.x, a.y, ht / 2 - .1), _g(b.x, b.y, ht / 2 - .1), ht, rng.randf_range(.65, .85))
+				_bar(snow, _g(a.x, a.y, ht - .05), _g(b.x, b.y, ht - .05), .1, .75)
+				_keep_clear(m.x, m.y, 2.0)
+	# sidewalks either side of Main Street through the middle of town
+	var walk := SurfaceTool.new()
+	walk.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var MP: Array = R[1].P
+	var mw := float(R[1].w) / 2
+	var vn := 0
+	for e: float in [-1.0, 1.0]:
+		var first := true
+		for i in range(1, MP.size() - 1):
+			var p := Vector2(MP[i][0], MP[i][1])
+			if p.y < 335 or p.y > 540:
+				continue
+			var dir := (Vector2(MP[i + 1][0], MP[i + 1][1]) - Vector2(MP[i - 1][0], MP[i - 1][1])).normalized()
+			var s := Vector2(-dir.y, dir.x) * e
+			var a := p + s * (mw + 2.7); var b := p + s * (mw + 4.5)
+			walk.set_normal(Vector3.UP); walk.add_vertex(_g(a.x, a.y, .05))
+			walk.set_normal(Vector3.UP); walk.add_vertex(_g(b.x, b.y, .05))
+			if not first:
+				if e < 0:
+					walk.add_index(vn - 2); walk.add_index(vn - 1); walk.add_index(vn); walk.add_index(vn - 1); walk.add_index(vn + 1); walk.add_index(vn)
+				else:
+					walk.add_index(vn - 2); walk.add_index(vn); walk.add_index(vn - 1); walk.add_index(vn - 1); walk.add_index(vn); walk.add_index(vn + 1)
+			first = false
+			vn += 2
+	var wm := MeshInstance3D.new()
+	wm.mesh = walk.commit()
+	wm.material_override = _mat(Color(.47, .49, .54))
+	add_child(wm)
+	# draw every box of one colour in a map square as a single batch
+	var cube := BoxMesh.new()
+	var total := 0
+	for key: String in bat:
+		var L: Array = bat[key]
+		var part := key.split("|")
+		var centre := Vector3((int(part[1]) + .5) * 120.0, 0, (int(part[2]) + .5) * 120.0)
+		var mm := MultiMesh.new()
+		mm.transform_format = MultiMesh.TRANSFORM_3D
+		mm.mesh = cube
+		mm.instance_count = L.size()
+		for i in L.size():
+			var t: Transform3D = L[i]
+			t.origin -= centre
+			mm.set_instance_transform(i, t)
+		var mi := MultiMeshInstance3D.new()
+		mi.multimesh = mm
+		mi.material_override = _mat(Color(part[0]))
+		mi.position = centre
+		mi.visibility_range_end = 260
+		add_child(mi)
+		total += L.size()
+	print("yard pieces ", total, " in ", bat.size(), " batches, driveway cars ", drivecars)
 
 # ---------- parked cars ----------
 const CAR := [["fh80", 5.0, PI, "Bodycolor"], ["light", 5.2, PI, "krmlghtbdy85_body"], ["shvan", 5.3, PI, "Body"], ["fhsw", 5.1, PI, "Body"], ["nego", 5.5, 0.0, "bodycolour"]]
@@ -2033,6 +2339,10 @@ func _shoot(dir: String) -> void:
 		["door_out", Vector3(lx + 1.5, 1.5, lz + 1.5), Vector3(lx - 5, 1.0, lz - .6)],
 		["door_side", Vector3(lx - 2.5, 1.2, lz - 5.5), Vector3(lx - 3.2, .6, lz - .6)],
 		["door_in", Vector3(lx - 7.5, 1.5, lz - .6), Vector3(lx, .8, lz - .6)],
+		["yard1", Vector3(-690, 2.2, 240), Vector3(-704, 1.5, 215)],
+		["yard2", Vector3(-640, 2.0, 560), Vector3(-655, 1.2, 600)],
+		["yard3", Vector3(-628, 2.0, 300), Vector3(-610, 1.2, 262)],
+		["wall", Vector3(-400, 2.0, 318), Vector3(-340, 1.0, 330)],
 		["kwik", Vector3(float(M.marks.kwik.x) + 5, 1.7, float(M.marks.kwik.z) + 21), Vector3(float(M.marks.kwik.x), 2.6, float(M.marks.kwik.z))],
 		["car2", Vector3(-643.5, 1.4, 497), Vector3(-650.5, .7, 492)],
 		["car3", Vector3(-646, 1.4, 425), Vector3(-650.5, .7, 431)],

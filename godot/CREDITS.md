@@ -23,6 +23,7 @@ Changes: rescaled, grass and roof turned to snow, lamps given real lights, some 
 
 ## People
 - Character "Male_Adult_07" and the walk, run, idle, sit and talk animations: Microsoft Rocketbox avatar library, MIT licence, © Microsoft. https://github.com/microsoft/Microsoft-Rocketbox
+- Kaia the dog: "Dog_GermanShepard_01" from the same library, MIT licence, © Microsoft. Coat repainted black, tan and white (`tools/kaia_tex.gd`); leg, neck and tail motion is done in code.
 
 ## Cars
 - Parked cars (sedan, pickup, van): see `../assets/CARS-CREDITS.md` for authors and licences.

@@ -1038,45 +1038,56 @@ var dog_growl := 0.0
 var dog_pet := 0
 const PET := ["Kaia leans her whole weight against your leg. She knows you, even if you don't.", "Her ears go up. She is looking down the road at something you can't see.", "She licks your hand once and looks back toward Leone's.", "The tag on her collar says KAIA. On the back, a phone number with the last digits worn off."]
 
+var dog_sk: Skeleton3D
+var dog_b := {}
+var dog_amp := 0.0
+
 func _kaia() -> void:
 	dog = Node3D.new()
 	add_child(dog)
-	var black := Color(.065, .06, .065)
-	var tan := Color(.6, .38, .19)
-	var white := Color(.86, .84, .8)
-	_box(dog, Vector3(.25, .25, .6), Vector3(0, .43, 0), black)
-	_box(dog, Vector3(.29, .31, .24), Vector3(0, .44, .2), black)          # the ruff
-	_box(dog, Vector3(.28, .28, .22), Vector3(0, .44, -.24), black)        # fluffy britches
-	_box(dog, Vector3(.15, .2, .05), Vector3(0, .38, .33), white)          # white chest
-	_box(dog, Vector3(.17, .2, .17), Vector3(0, .59, .29), black)
-	_box(dog, Vector3(.19, .03, .19), Vector3(0, .52, .29), Color(.5, .1, .1))   # collar
-	dog_head = Node3D.new()
-	dog_head.position = Vector3(0, .69, .38)
-	dog.add_child(dog_head)
-	_box(dog_head, Vector3(.2, .17, .2), Vector3.ZERO, black)
-	_box(dog_head, Vector3(.21, .07, .1), Vector3(0, -.055, .06), tan)      # tan cheeks
-	_box(dog_head, Vector3(.11, .085, .15), Vector3(0, -.04, .16), tan)     # muzzle
-	_box(dog_head, Vector3(.07, .035, .15), Vector3(0, .005, .16), black)
-	_box(dog_head, Vector3(.055, .045, .03), Vector3(0, -.02, .245), Color(.02, .02, .02))
-	for sx: float in [-1.0, 1.0]:
-		_box(dog_head, Vector3(.045, .03, .02), Vector3(sx * .055, .045, .1), tan)   # eyebrows
-		_box(dog_head, Vector3(.03, .03, .02), Vector3(sx * .055, .01, .102), Color(.25, .15, .08))
-		var ear := _box(dog_head, Vector3(.075, .13, .045), Vector3(sx * .085, .13, -.04), black)
-		ear.rotation.z = -sx * .35
-	for q in [[-.09, .22], [.09, .22], [-.09, -.22], [.09, -.22]]:
-		var leg := Node3D.new()
-		leg.position = Vector3(q[0], .34, q[1])
-		dog.add_child(leg)
-		_box(leg, Vector3(.085, .17, .1), Vector3(0, -.08, 0), black)
-		_box(leg, Vector3(.07, .17, .07), Vector3(0, -.24, 0), tan)
-		_box(leg, Vector3(.08, .04, .1), Vector3(0, -.32, .015), white if q[1] > 0 else tan)
-		dog_legs.append(leg)
-	dog_tail = Node3D.new()
-	dog_tail.position = Vector3(0, .5, -.33)
-	dog_tail.rotation.x = .55
-	dog.add_child(dog_tail)
-	_box(dog_tail, Vector3(.1, .1, .3), Vector3(0, 0, -.14), black)
+	var n: Node3D = load("res://assets/dog/dog.fbx").instantiate()
+	n.scale = Vector3.ONE * .84      # an Aussie is a size down from a shepherd
+	dog.add_child(n)
+	dog_sk = n.find_children("*", "Skeleton3D", true, false)[0]
+	for i in dog_sk.get_bone_count():
+		dog_b[dog_sk.get_bone_name(i).replace("dog ", "")] = i
+	var coat := StandardMaterial3D.new()
+	coat.albedo_texture = load("res://assets/dog/kaia.png")
+	coat.roughness = .9
+	for m: MeshInstance3D in n.find_children("*", "MeshInstance3D", true, false):
+		m.material_override = coat
+	# a red collar
+	var ba := BoneAttachment3D.new()
+	ba.bone_name = "dog Neck1"
+	dog_sk.add_child(ba)
 	dog.position = player.position + Vector3(.9, 0, .5)
+
+# turn one bone about the dog's side-to-side axis (or another), on top of the pose its parent already has
+func _bend(nm: String, ang: float, axis := Vector3.RIGHT) -> void:
+	if not dog_b.has(nm) or absf(ang) < .001:
+		return
+	var i: int = dog_b[nm]
+	var g := dog_sk.get_bone_global_pose(i)
+	g.basis = Basis(axis, ang) * g.basis
+	dog_sk.set_bone_global_pose(i, g)
+
+func _dogpose(sp: float, near: bool, dt: float) -> void:
+	var run: float = clamp(sp / 6.0, 0.0, 1.0)
+	dog_amp = lerp(dog_amp, lerp(.38, .75, run) if sp > .2 else 0.0, 1.0 - exp(-9 * dt))
+	var p := dog_ph; var a := dog_amp
+	var g: float = .5 if run > .5 else PI
+	var tm := Time.get_ticks_msec() / 1000.0
+	dog_sk.reset_bone_poses()
+	_bend("Spine1", sin(p) * a * .1)
+	_bend("Neck", -.25 + sin(tm * 1.3) * .06 - run * .2)
+	_bend("Head", sin(tm * .7) * .1 + .2)
+	_bend("Ear L", .5, Vector3.BACK); _bend("Ear R", -.5, Vector3.BACK)      # her ears tip over
+	_bend("L UpperArm", sin(p) * a); _bend("L Forearm", -max(0.0, cos(p)) * a * 1.1)
+	_bend("R UpperArm", sin(p + g) * a); _bend("R Forearm", -max(0.0, cos(p + g)) * a * 1.1)
+	_bend("L Thigh", sin(p + PI) * a); _bend("L Calf", max(0.0, cos(p + PI)) * a * .9)
+	_bend("R Thigh", sin(p + PI + g) * a); _bend("R Calf", max(0.0, cos(p + PI + g)) * a * .9)
+	_bend("Tail", -.9 - run * .3)
+	_bend("Tail1", sin(tm * (13.0 if near else 4.0)) * .35, Vector3.UP)
 
 func _dog(dt: float) -> void:
 	if dog == null:
@@ -1099,13 +1110,8 @@ func _dog(dt: float) -> void:
 		dog.rotation.y = lerp_angle(dog.rotation.y, atan2(d.x, d.z), min(1.0, dt * 9))
 	var floor_y: float = pp.y if (pp.y < -40 or absf(pp.y - hgt(dog.position.x, dog.position.z)) < 1.2 and dist < 4) else hgt(dog.position.x, dog.position.z)
 	dog.position.y = lerp(dog.position.y, floor_y, min(1.0, dt * 12))
-	dog_ph += dt * (5.0 + sp * 2.4)
-	var amp: float = clamp(sp / 4.0, 0.0, 1.0) * .75
-	for i in 4:
-		dog_legs[i].rotation.x = sin(dog_ph + (0.0 if i == 0 or i == 3 else PI)) * amp
-	var tm := Time.get_ticks_msec() / 1000.0
-	dog_tail.rotation.y = sin(tm * (10.0 if dist < 2.5 and sp < .5 else 3.0)) * (.5 if dist < 2.5 else .15)
-	dog_head.rotation.x = sin(tm * 1.1) * .06 - amp * .1
+	dog_ph += dt * (3.0 + sp * 2.6)
+	_dogpose(sp, dist < 2.5 and sp < .5, dt)
 	# she hears them before you see them
 	dog_growl = max(0.0, dog_growl - dt)
 	if dog_growl <= 0 and fight.is_empty():
@@ -2868,7 +2874,9 @@ func _shoot(dir: String) -> void:
 		if s[0] == "dog":
 			dog.position = Vector3(lx + 1.5, hgt(lx + 1.5, lz + 2.5), lz + 2.5)
 			dog.rotation.y = .9
-			cam.global_position = dog.position + Vector3(1.1, .75, 1.3)
+			dog_ph = 1.0
+			_dogpose(0.0, true, .1)
+			cam.global_position = dog.position + Vector3(1.0, .6, 1.2)
 			cam.look_at(dog.position + Vector3(0, .45, 0))
 		flakes.global_position = cam.global_position + Vector3(0, 11, 0)
 		flakes.visible = p.y > -40

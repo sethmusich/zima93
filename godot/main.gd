@@ -365,7 +365,7 @@ func _roads() -> void:
 			# a flat skirt of slush from the edge of the tar down into the snow; nothing stands up
 			for e in [-1.0, 1.0]:
 				var a := Vector3(p.x + s.x * (w - .05) * e, y - .005, p.y + s.y * (w - .05) * e)
-				var c := Vector3(p.x + s.x * (w + 1.6) * e, hgt(p.x + s.x * (w + 1.6) * e, p.y + s.y * (w + 1.6) * e) - .03, p.y + s.y * (w + 1.6) * e)
+				var c := Vector3(p.x + s.x * (w + 1.6) * e, hgt(p.x + s.x * (w + 1.6) * e, p.y + s.y * (w + 1.6) * e) + .03, p.y + s.y * (w + 1.6) * e)
 				sb.set_normal(Vector3.UP); sb.add_vertex(a)
 				sb.set_normal(Vector3.UP); sb.add_vertex(c)
 			if i > 0:
@@ -447,6 +447,14 @@ func _smoke_pm() -> ParticleProcessMaterial:
 	qm.billboard_mode = BaseMaterial3D.BILLBOARD_PARTICLES
 	qm.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 	qm.vertex_color_use_as_albedo = true
+	var puff := GradientTexture2D.new()
+	var pg := Gradient.new()
+	pg.set_color(0, Color(1, 1, 1, .5)); pg.set_color(1, Color(1, 1, 1, 0))
+	puff.gradient = pg
+	puff.fill = GradientTexture2D.FILL_RADIAL
+	puff.fill_from = Vector2(.5, .5); puff.fill_to = Vector2(.5, 0)
+	puff.width = 32; puff.height = 32
+	qm.albedo_texture = puff
 	smoke_quad.material = qm
 	return smoke_pm
 
@@ -830,12 +838,12 @@ func _lot(at: Vector2, ry: float, wide: float, stalls: bool, far := 34.0) -> voi
 			if not hits[i]:
 				edge = min(edge, reach[i] - v)
 			var wob: float = lot_noise.get_noise_2d(p.x * 3.0, p.y * 3.0)
-			var sn: float = clamp(lot_noise.get_noise_2d(p.x, p.y) * .8 + .14 + wob * .15, 0.0, .7)
+			var sn: float = clamp(lot_noise.get_noise_2d(p.x, p.y) * .7 + .08 + wob * .12, 0.0, .5)
 			var col := tar.lerp(slush, sn).lerp(snow, smoothstep(2.4 + wob, .3, edge))
 			lot_st.set_normal(Vector3.UP); lot_st.set_color(col)
 			var lift: float = lerp(.105, .05, smoothstep(.4, 2.6, gap))
-			if gap < 1.2:
-				col = tar.lerp(slush, sn * .5)
+			var nearroad: float = smoothstep(5.0, .8, gap)
+			col = col.lerp(Color(.085, .087, .095).lerp(slush, sn * .25), nearroad)
 			lot_st.set_color(col)
 			lot_st.add_vertex(Vector3(p.x, hgt(p.x, p.y) + lift, p.y))
 			paved[Vector2i(int(floor(p.x / 2.0)), int(floor(p.y / 2.0)))] = true
@@ -2251,7 +2259,7 @@ func _cars() -> void:
 		var bs := BoxShape3D.new()
 		bs.size = Vector3(k[1] - .3, 1.2, 1.8)
 		cs.shape = bs
-		cs.position.y = .8
+		cs.position.y = .62      # the bottom of the box is the bottom of the tyres
 		holder.add_child(cs)
 		# headlights, off until someone drives it
 		var lamps := Node3D.new()
@@ -2320,13 +2328,21 @@ func _lean(c: Dictionary, k: float, roll := 0.0) -> void:
 	var v: Node3D = c.vis
 	v.rotation.z = lerp_angle(v.rotation.z, clamp(pitch_a, -.35, .35), k)
 	v.rotation.x = lerp_angle(v.rotation.x, clamp(roll_a, -.3, .3) + roll, k)
+	# the tar and the lots lie a little above the ground the car collides with
+	v.position.y = lerp(v.position.y, .09 if _road_gap(p.x, p.z) < .4 or _paved(p.x, p.z) else 0.0, k)
 
-# getting in and out takes a moment: the door opens, you climb in, it shuts
+# getting in and out is one movement: the door swings, you fold down into the seat, the door shuts, the camera eases back
 var board: Dictionary = {}
-var driver: Node3D
+func _seat_xf(c: Dictionary) -> Transform3D:
+	var v: Node3D = c.vis
+	return Transform3D(v.global_transform.basis.orthonormalized() * Basis(Vector3.UP, PI / 2), v.global_transform * (c.seat as Vector3))
+
 func _board_start(c: Dictionary, out: bool) -> void:
-	board = {"c": c, "t": 0.0, "out": out, "from": player.position}
+	board = {"c": c, "t": 0.0, "out": out, "a": me.global_transform, "sat": false, "done": false}
 	prompt.text = ""
+	speech.text = ""
+	player.velocity = Vector3.ZERO
+	player.get_child(0).disabled = true
 	if out:
 		c.speed = 0.0
 
@@ -2334,58 +2350,65 @@ func _boarding(dt: float) -> void:
 	var c: Dictionary = board.c
 	board.t += dt
 	var t: float = board.t
-	var want := 1.0 if t < .85 else 0.0
-	c.open = move_toward(c.open, want, dt * 3.0)
+	var out: bool = board.out
+	# the door: open by .45 s, held, shut again from 1.15 s
+	c.open = move_toward(c.open, 1.0 if t < 1.15 else 0.0, dt * 2.4)
 	if c.hinge:
 		(c.hinge as Node3D).rotation.y = float(c.side) * 1.15 * smoothstep(0.0, 1.0, c.open)
 	var door := _door_at(c)
-	if not board.out:
-		if t > .35 and t < .85:
-			# step in
-			var seat: Vector3 = c.body.global_transform * (c.seat as Vector3)
-			player.position = (board.from as Vector3).lerp(Vector3(seat.x, player.position.y, seat.z), smoothstep(.35, .85, t))
-			player.get_child(0).disabled = true
-		if t >= .85 and drv.is_empty():
+	var k: float = smoothstep(.3, 1.1, t)
+	var a: Transform3D = board.a
+	if not out:
+		var b := _seat_xf(c)
+		var x := a.interpolate_with(b, k)
+		x.origin.y += sin(k * PI) * .12          # a small step up and in
+		me.global_transform = x
+		if t > .45 and not board.sat:
+			board.sat = true
+			me.get_meta("ap").play("m/sit", .5)
+		if t >= 1.1 and not board.done:
+			board.done = true
 			_get_in(c)
 	else:
-		if t >= .4 and not player.visible:
-			_step_out(c, door)
-	pivot.position = pivot.position.lerp((c.body.position if not board.out or t < .4 else player.position) + Vector3(0, 1.7, 0), dt * 6)
-	if t > 1.25:
+		var away: Vector3 = door - c.body.global_position
+		away.y = 0
+		var stand := Transform3D(Basis(Vector3.UP, atan2(away.x, away.z)), Vector3(door.x, hgt(door.x, door.z) + .03, door.z))
+		if not board.done:
+			var x := a.interpolate_with(stand, k)
+			x.origin.y += sin(k * PI) * .1
+			me.global_transform = x
+		if t > .5 and not board.sat:
+			board.sat = true
+			me.get_meta("ap").play("m/idle", .45)
+		if t >= 1.1 and not board.done:
+			board.done = true
+			player.position = stand.origin + Vector3(0, .05, 0)
+			player.velocity = Vector3.ZERO
+			me.transform = Transform3D.IDENTITY
+			facing = atan2(away.x, away.z)
+			me.rotation.y = facing
+			player.get_child(0).disabled = false
+			c.lamps.visible = false
+			drv = {}
+	arm.spring_length = lerp(arm.spring_length, 3.3 if out else 6.5, dt * 2.5)
+	pivot.position = pivot.position.lerp((me.global_position if out else c.body.position) + Vector3(0, 1.7 if not out else 1.5, 0), dt * 5)
+	pivot.rotation = Vector3(pitch, yaw, 0)
+	if t > 1.7:
 		c.open = 0.0
 		if c.hinge:
 			(c.hinge as Node3D).rotation.y = 0.0
+		arm.spring_length = 3.3 if out else 6.5
 		board = {}
-
-func _step_out(c: Dictionary, door: Vector3) -> void:
-	player.position = Vector3(door.x, hgt(door.x, door.z) + .5, door.z)
-	player.velocity = Vector3.ZERO
-	player.visible = true
-	player.get_child(0).disabled = false
-	if driver:
-		driver.visible = false
-	c.lamps.visible = false
-	arm.spring_length = 3.3
-	drv = {}
-	speech.text = ""
 
 func _get_in(c: Dictionary) -> void:
 	drv = c
 	c.lamps.visible = true
-	player.visible = false
 	player.get_child(0).disabled = true
-	# you, sat behind the wheel
-	if driver == null:
-		driver = _person(Color.WHITE)
-		driver.get_meta("ap").play("m/sit")
-	if driver.get_parent():
-		driver.get_parent().remove_child(driver)
-	(c.vis as Node3D).add_child(driver)
-	driver.position = c.seat
-	driver.rotation.y = PI / 2
-	driver.visible = true
-	arm.spring_length = 6.5
+	me.get_meta("ap").play("m/sit", .3)
+	me.global_transform = _seat_xf(c)
 	arm.add_excluded_object(c.body.get_rid())
+	if board.is_empty():
+		arm.spring_length = 6.5
 	speech.text = "W S  gas, brake     A D  steer     Space  handbrake     E  get out"
 
 func _get_out() -> void:
@@ -2426,7 +2449,10 @@ func _drive(dt: float) -> void:
 			sp *= .6
 			speech.text = "It goes under without a sound."
 	player.position = b.position
-	pivot.position = b.position + Vector3(0, 1.7, 0)
+	if board.is_empty() or not board.out:
+		me.global_transform = _seat_xf(drv)     # you, sat behind the wheel
+	if board.is_empty():
+		pivot.position = b.position + Vector3(0, 1.7, 0)
 	if absf(sp) > 2:
 		yaw = lerp_angle(yaw, atan2(fwd.x, fwd.z) + PI, dt * 2.2)
 	pivot.rotation = Vector3(pitch, yaw, 0)
@@ -3536,10 +3562,10 @@ func _fighttest(dir: String) -> void:
 	pitch = -.25
 	await _wait(.4)
 	_board_start(c, false)
-	await _wait(.5)
+	await _wait(.75)
 	await RenderingServer.frame_post_draw
 	get_viewport().get_texture().get_image().save_jpg(dir + "/door_open.jpg", .88)
-	await _wait(1.0)
+	await _wait(1.3)
 	print("BOARD in: driving ", not drv.is_empty(), " boarding done ", board.is_empty(), " hinge ", c.hinge != null)
 	await RenderingServer.frame_post_draw
 	get_viewport().get_texture().get_image().save_jpg(dir + "/seated.jpg", .88)
@@ -3551,7 +3577,10 @@ func _fighttest(dir: String) -> void:
 	var moved: Vector3 = c.body.position - p0
 	c.speed = 0.0
 	_get_out()
-	await _wait(1.5)
+	await _wait(.7)
+	await RenderingServer.frame_post_draw
+	get_viewport().get_texture().get_image().save_jpg(dir + "/getting_out.jpg", .88)
+	await _wait(1.4)
 	print("BOARD out: on foot ", drv.is_empty(), " visible ", player.visible, " from car ", player.position.distance_to(c.body.position))
 	await RenderingServer.frame_post_draw
 	get_viewport().get_texture().get_image().save_jpg(dir + "/got_out.jpg", .88)
@@ -3756,6 +3785,7 @@ func _physics_process(dt: float) -> void:
 		ap.play(want, .2)
 	ap.speed_scale = v.length() / pace[want.substr(2)] if pace.get(want.substr(2), 0.0) > .3 else 1.0
 	me.rotation.y = lerp_angle(me.rotation.y, facing, min(1.0, dt * 10))
+	me.position.y = lerp(me.position.y, .08 if player.position.y > -40 and (_road_gap(player.position.x, player.position.z) < .3 or _paved(player.position.x, player.position.z)) else 0.0, min(1.0, dt * 8))
 	pivot.position = player.position + Vector3(0, 1.5, 0)
 	pivot.rotation = Vector3(pitch, yaw, 0)
 	flakes.global_position = player.global_position + Vector3(0, 11, 0)

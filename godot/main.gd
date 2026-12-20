@@ -54,6 +54,7 @@ func _ready() -> void:
 	_player()
 	_townies()
 	await _clear_start()
+	_kaia()
 	get_window().size_changed.connect(_fit_screen)
 	_fit_screen()
 	var a := OS.get_cmdline_user_args()
@@ -112,8 +113,8 @@ func _ground() -> void:
 	at.noise.fractal_octaves = 5
 	at.seamless = true
 	var ramp := Gradient.new()
-	ramp.set_color(0, Color(.62, .66, .75))
-	ramp.set_color(1, Color(.95, .96, .99))
+	ramp.set_color(0, Color(.66, .67, .7))
+	ramp.set_color(1, Color(.93, .93, .95))
 	at.color_ramp = ramp
 	snow.albedo_texture = at
 	var nt := NoiseTexture2D.new()
@@ -1027,6 +1028,95 @@ func _hat(body: Node3D) -> void:
 	ba.add_child(collar)
 	collar.global_transform = Transform3D(Basis.IDENTITY, hp + Vector3(0, -.035, 0) - fwd * .02)
 
+# ---------- Kaia, your dog: a black tri Australian shepherd who stays at your heel ----------
+var dog: Node3D
+var dog_legs: Array = []
+var dog_tail: Node3D
+var dog_head: Node3D
+var dog_ph := 0.0
+var dog_growl := 0.0
+var dog_pet := 0
+const PET := ["Kaia leans her whole weight against your leg. She knows you, even if you don't.", "Her ears go up. She is looking down the road at something you can't see.", "She licks your hand once and looks back toward Leone's.", "The tag on her collar says KAIA. On the back, a phone number with the last digits worn off."]
+
+func _kaia() -> void:
+	dog = Node3D.new()
+	add_child(dog)
+	var black := Color(.065, .06, .065)
+	var tan := Color(.6, .38, .19)
+	var white := Color(.86, .84, .8)
+	_box(dog, Vector3(.25, .25, .6), Vector3(0, .43, 0), black)
+	_box(dog, Vector3(.29, .31, .24), Vector3(0, .44, .2), black)          # the ruff
+	_box(dog, Vector3(.28, .28, .22), Vector3(0, .44, -.24), black)        # fluffy britches
+	_box(dog, Vector3(.15, .2, .05), Vector3(0, .38, .33), white)          # white chest
+	_box(dog, Vector3(.17, .2, .17), Vector3(0, .59, .29), black)
+	_box(dog, Vector3(.19, .03, .19), Vector3(0, .52, .29), Color(.5, .1, .1))   # collar
+	dog_head = Node3D.new()
+	dog_head.position = Vector3(0, .69, .38)
+	dog.add_child(dog_head)
+	_box(dog_head, Vector3(.2, .17, .2), Vector3.ZERO, black)
+	_box(dog_head, Vector3(.21, .07, .1), Vector3(0, -.055, .06), tan)      # tan cheeks
+	_box(dog_head, Vector3(.11, .085, .15), Vector3(0, -.04, .16), tan)     # muzzle
+	_box(dog_head, Vector3(.07, .035, .15), Vector3(0, .005, .16), black)
+	_box(dog_head, Vector3(.055, .045, .03), Vector3(0, -.02, .245), Color(.02, .02, .02))
+	for sx: float in [-1.0, 1.0]:
+		_box(dog_head, Vector3(.045, .03, .02), Vector3(sx * .055, .045, .1), tan)   # eyebrows
+		_box(dog_head, Vector3(.03, .03, .02), Vector3(sx * .055, .01, .102), Color(.25, .15, .08))
+		var ear := _box(dog_head, Vector3(.075, .13, .045), Vector3(sx * .085, .13, -.04), black)
+		ear.rotation.z = -sx * .35
+	for q in [[-.09, .22], [.09, .22], [-.09, -.22], [.09, -.22]]:
+		var leg := Node3D.new()
+		leg.position = Vector3(q[0], .34, q[1])
+		dog.add_child(leg)
+		_box(leg, Vector3(.085, .17, .1), Vector3(0, -.08, 0), black)
+		_box(leg, Vector3(.07, .17, .07), Vector3(0, -.24, 0), tan)
+		_box(leg, Vector3(.08, .04, .1), Vector3(0, -.32, .015), white if q[1] > 0 else tan)
+		dog_legs.append(leg)
+	dog_tail = Node3D.new()
+	dog_tail.position = Vector3(0, .5, -.33)
+	dog_tail.rotation.x = .55
+	dog.add_child(dog_tail)
+	_box(dog_tail, Vector3(.1, .1, .3), Vector3(0, 0, -.14), black)
+	dog.position = player.position + Vector3(.9, 0, .5)
+
+func _dog(dt: float) -> void:
+	if dog == null:
+		return
+	dog.visible = drv.is_empty()
+	var pp := player.position
+	if not drv.is_empty():
+		dog.position = pp
+		return
+	var to := Vector3(pp.x - dog.position.x, 0, pp.z - dog.position.z)
+	var dist := to.length()
+	if dist > 28 or absf(dog.position.y - pp.y) > 6:
+		dog.position = pp + Vector3(.9, 0, .5)    # through a door, or left too far behind
+		dist = 1.0
+	var sp := 0.0
+	if dist > 1.7 and fight.is_empty():
+		sp = clamp((dist - 1.7) * 2.6, 1.0, 7.5)
+		var d := to / dist
+		dog.position += d * sp * dt
+		dog.rotation.y = lerp_angle(dog.rotation.y, atan2(d.x, d.z), min(1.0, dt * 9))
+	var floor_y: float = pp.y if (pp.y < -40 or absf(pp.y - hgt(dog.position.x, dog.position.z)) < 1.2 and dist < 4) else hgt(dog.position.x, dog.position.z)
+	dog.position.y = lerp(dog.position.y, floor_y, min(1.0, dt * 12))
+	dog_ph += dt * (5.0 + sp * 2.4)
+	var amp: float = clamp(sp / 4.0, 0.0, 1.0) * .75
+	for i in 4:
+		dog_legs[i].rotation.x = sin(dog_ph + (0.0 if i == 0 or i == 3 else PI)) * amp
+	var tm := Time.get_ticks_msec() / 1000.0
+	dog_tail.rotation.y = sin(tm * (10.0 if dist < 2.5 and sp < .5 else 3.0)) * (.5 if dist < 2.5 else .15)
+	dog_head.rotation.x = sin(tm * 1.1) * .06 - amp * .1
+	# she hears them before you see them
+	dog_growl = max(0.0, dog_growl - dt)
+	if dog_growl <= 0 and fight.is_empty():
+		for f in foes:
+			if f.hp > 0 and f.body.position.distance_to(pp) < 26:
+				var away: Vector3 = f.body.position - dog.position
+				dog.rotation.y = atan2(away.x, away.z)
+				speech.text = "Kaia stops. A low growl, pointed up the road."
+				dog_growl = 25.0
+				break
+
 # ---------- yards, poles, walls: the things between the houses ----------
 var bat := {}      # colour + map square -> box transforms, drawn in one go per colour
 var rgrid := {}    # 4 m squares on or beside a road
@@ -1064,17 +1154,18 @@ func _g(x: float, z: float, up := 0.0) -> Vector3:
 	return Vector3(x, hgt(x, z) + up, z)
 
 # a leafless maple: a trunk, five boughs, a few twigs each
-func _bare(p: Vector3, h: float, rng: RandomNumberGenerator) -> void:
+func _bare(p: Vector3, h: float, rng: RandomNumberGenerator, twigs := true) -> void:
 	var bark := Color(.17, .14, .13)
-	_put(bark, Vector3(.34, h * .45, .34), p + Vector3(0, h * .22, 0), rng.randf() * TAU)
-	for i in 5:
+	var th: float = .34 if twigs else .12
+	_put(bark, Vector3(th, h * .45, th), p + Vector3(0, h * .22, 0), rng.randf() * TAU)
+	for i in (5 if twigs else 3):
 		var a := rng.randf() * TAU
 		var el := rng.randf_range(.6, 1.15)
 		var s := p + Vector3(0, h * rng.randf_range(.3, .45), 0)
 		var dir := Vector3(cos(a) * cos(el), sin(el), sin(a) * cos(el))
 		var e := s + dir * h * rng.randf_range(.3, .5)
-		_bar(bark, s, e, .15)
-		for j in 2:
+		_bar(bark, s, e, .15 if twigs else .06)
+		for j in (2 if twigs else 0):
 			var a2 := a + rng.randf_range(-1.1, 1.1)
 			var from := s.lerp(e, .55 + j * .4)
 			_bar(bark, from, from + Vector3(cos(a2) * .6, rng.randf_range(.5, 1.0), sin(a2) * .6).normalized() * h * rng.randf_range(.16, .26), .07)
@@ -1128,8 +1219,8 @@ func _yards() -> void:
 		var c := Vector2(x, z)
 		var side := 1.0 if hi % 2 == 0 else -1.0
 		# two bare trees in every yard that has room
-		for t in 2:
-			var tp: Vector2 = c + f * (d / 2 + rng.randf_range(3, 7)) * (1.0 if t == 0 else -1.0) - rt * side * (w / 2 + rng.randf_range(1.5, 5))
+		for t in 5:
+			var tp: Vector2 = c + f * (d / 2 + rng.randf_range(3, 9)) * (1.0 if t % 2 == 0 else -1.0) - rt * side * (w / 2 + rng.randf_range(1.5, 6)) * (1.0 if t < 3 else -1.0) + (rt * rng.randf_range(-8, 8) if t == 4 else Vector2.ZERO)
 			if not _in(rgrid, tp.x, tp.y) and not _in(hgrid, tp.x, tp.y) and hgt(tp.x, tp.y) > float(M.icey) + .4:
 				_bare(_g(tp.x, tp.y, -.1), rng.randf_range(7, 11), rng)
 				_keep_clear(tp.x, tp.y, 3.0)
@@ -1169,10 +1260,6 @@ func _yards() -> void:
 			_put(Color(.3, .22, .16), Vector3(.1, 1.1, .1), mg + Vector3(0, .55, 0))
 			_put([Color(.1, .1, .11), Color(.75, .76, .78), Color(.14, .25, .17), Color(.45, .1, .08)][hi % 4], Vector3(.2, .22, .46), mg + Vector3(0, 1.18, 0), atan2(toh.x, toh.y))
 			_put(snow, Vector3(.22, .05, .48), mg + Vector3(0, 1.31, 0), atan2(toh.x, toh.y))
-			# a ploughed heap either side of the driveway mouth; you walk through it, it is only snow
-			for e: float in [-1.0, 1.0]:
-				var hp := a + along * e * 2.6 + toh * 1.6
-				_put(snow, Vector3(2.0, .7, 1.6), _g(hp.x, hp.y, .1), rng.randf() * TAU)
 		# a shed, a woodpile, a gas tank, a fence: each house gets a different handful
 		if hi % 3 != 1:
 			var sp := c - f * (d / 2 + 4.5) - rt * side * (w / 2 - 1.0)
@@ -1208,6 +1295,34 @@ func _yards() -> void:
 				var fcol := Color(.82, .82, .78) if hi % 5 == 0 else Color(.36, .31, .27)
 				_fence(fcol, fa, fb)
 				_fence(fcol, fb, fc)
+	# saplings and scrub over the open ground, so no field is a bare sheet
+	var sz := z0 + 10
+	while sz < z0 + (nz - 1) * G - 10:
+		var sx := x0 + 10
+		while sx < x0 + (nx - 1) * G - 10:
+			var px := sx + rng.randf_range(-5, 5); var pz := sz + rng.randf_range(-5, 5)
+			sx += 11.0
+			if rng.randf() < .35 or _in(rgrid, px, pz) or _in(hgrid, px, pz) or hgt(px, pz) < float(M.icey) + .4:
+				continue
+			_bare(_g(px, pz, -.1), rng.randf_range(2.2, 5.5), rng, false)
+		sz += 11.0
+	# bare trees lining the roads through town
+	for r in R:
+		var P: Array = r.P
+		var w := float(r.w) / 2
+		var run := 0.0
+		for i in range(4, P.size() - 4):
+			var p := Vector2(P[i][0], P[i][1])
+			run += p.distance_to(Vector2(P[i - 1][0], P[i - 1][1]))
+			if run < 16:
+				continue
+			run = rng.randf_range(-4, 4)
+			var dir := (Vector2(P[i + 1][0], P[i + 1][1]) - Vector2(P[i - 1][0], P[i - 1][1])).normalized()
+			var at := p + Vector2(-dir.y, dir.x) * (w + rng.randf_range(5.5, 8.0)) * (1.0 if i % 2 == 0 else -1.0)
+			if _in(rgrid, at.x, at.y) or _in(hgrid, at.x, at.y) or hgt(at.x, at.y) < float(M.icey) + .4:
+				continue
+			_bare(_g(at.x, at.y, -.1), rng.randf_range(8, 12), rng)
+			_keep_clear(at.x, at.y, 3.0)
 	# utility poles down one side of every road, three wires between them
 	var wood := Color(.2, .16, .13)
 	var wire := Color(.05, .05, .06)
@@ -1308,7 +1423,7 @@ func _yards() -> void:
 			vn += 2
 	var wm := MeshInstance3D.new()
 	wm.mesh = walk.commit()
-	wm.material_override = _mat(Color(.47, .49, .54))
+	wm.material_override = _mat(Color(.7, .71, .73))
 	add_child(wm)
 	# draw every box of one colour in a map square as a single batch
 	var cube := BoxMesh.new()
@@ -1503,11 +1618,11 @@ func _parts(path: String, height: float) -> Array:
 func _trees() -> void:
 	for r in M.roads:
 		for p in r.P:
-			_keep_clear(p[0], p[1], 9.0)
+			_keep_clear(p[0], p[1], 7.5)
 	for p in M.rail:
 		_keep_clear(p[0], p[1], 5.0)
 	for h in M.houses:
-		_keep_clear(h[1], h[2], 13.0)
+		_keep_clear(h[1], h[2], 9.0)
 	for r in M.mapr:
 		_keep_clear(float(r[0]) + float(r[2]) / 2, float(r[1]) + float(r[3]) / 2, max(float(r[2]), float(r[3])) / 2 + 7)
 	var kinds := [_parts("res://assets/nature/pine.glb", 1.0), _parts("res://assets/nature/spruce.glb", 1.0), _parts("res://assets/nature/deadpine.glb", 1.0)]
@@ -1535,7 +1650,7 @@ func _trees() -> void:
 			if float(W[wi]) < 6.0 or taken.has(Vector2i(int(floor(px / 4.0)), int(floor(pz / 4.0)))):
 				continue
 			var d := noise.get_noise_2d(px, pz)
-			if roll > clamp(.42 + d * 1.6, .05, .92):
+			if roll > clamp(.46 + d * 1.6, .2, .92):
 				continue
 			var k := 0 if kroll < .58 else (1 if kroll < .9 else 2)
 			var h: float = [12.0, 8.0, 10.0][k] * ht
@@ -1618,29 +1733,31 @@ func _street_lights() -> void:
 func _sky() -> void:
 	var en := Environment.new()
 	en.background_mode = Environment.BG_COLOR
-	en.background_color = Color(.15, .175, .215)
+	en.background_color = Color(.56, .57, .58)
 	en.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
-	en.ambient_light_color = Color(.5, .56, .72)
-	en.ambient_light_energy = .5
+	en.ambient_light_color = Color(.72, .73, .76)
+	en.ambient_light_energy = .85
 	en.tonemap_mode = Environment.TONE_MAPPER_FILMIC
 	en.tonemap_exposure = .9
 	en.glow_enabled = true
-	en.glow_intensity = .45
+	en.glow_intensity = .25
 	en.glow_bloom = .08
 	en.fog_enabled = true
 	# thick snow fog: you see about a block, the rest of town is out there somewhere
-	en.fog_light_color = Color(.15, .175, .215)
-	en.fog_density = .032
+	en.fog_light_color = Color(.56, .57, .58)
+	en.fog_density = .034
 	en.adjustment_enabled = true
-	en.adjustment_saturation = .85
-	en.adjustment_contrast = 1.06
+	en.adjustment_saturation = .5
+	en.adjustment_contrast = 1.08
 	var we := WorldEnvironment.new()
 	we.environment = en
 	add_child(we)
 	var moon := DirectionalLight3D.new()
 	moon.rotation_degrees = Vector3(-38, 140, 0)
-	moon.light_color = Color(.55, .65, 1)
-	moon.light_energy = .45
+	moon.light_color = Color(.9, .9, .92)   # a white sun somewhere behind the overcast
+	moon.light_energy = .4
+	moon.shadow_opacity = .45
+	moon.shadow_blur = 2.5
 	moon.shadow_enabled = true
 	moon.directional_shadow_max_distance = 90
 	moon.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS
@@ -1660,11 +1777,11 @@ func _snowfall() -> void:
 	pm.turbulence_noise_strength = .6
 	flakes.process_material = pm
 	var q := QuadMesh.new()
-	q.size = Vector2(.035, .035)
+	q.size = Vector2(.045, .045)
 	var qm := StandardMaterial3D.new()
 	qm.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	qm.billboard_mode = BaseMaterial3D.BILLBOARD_ENABLED
-	qm.albedo_color = Color(.8, .84, .9, .8)
+	qm.albedo_color = Color(.96, .96, .97, .9)
 	qm.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 	q.material = qm
 	flakes.draw_pass_1 = q
@@ -1825,6 +1942,16 @@ func _label(layer: Node, preset: int, l: float, t: float, r: float, b: float, px
 func _hud() -> void:
 	var layer := CanvasLayer.new()
 	add_child(layer)
+	# film grain and dark corners over the whole picture, under the text
+	var gr := ColorRect.new()
+	gr.set_anchors_preset(Control.PRESET_FULL_RECT)
+	gr.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var sh := Shader.new()
+	sh.code = "shader_type canvas_item;\nvoid fragment(){ vec2 px = floor(UV * vec2(854.0, 480.0)); float n = fract(sin(dot(px + floor(TIME * 20.0) * 17.13, vec2(12.9898, 78.233))) * 43758.5453); float v = smoothstep(.45, .95, length(UV - .5) * 1.25); COLOR = vec4(mix(vec3(n), vec3(0.0), v), mix(.06, .45, v)); }"
+	var sm := ShaderMaterial.new()
+	sm.shader = sh
+	gr.material = sm
+	layer.add_child(gr)
 	prompt = _label(layer, Control.PRESET_CENTER_BOTTOM, -300, -215, 300, -185, 20)
 	prompt.add_theme_color_override("font_color", Color(1, .9, .7))
 	speech = _label(layer, Control.PRESET_CENTER_BOTTOM, -440, -180, 440, -90, 24)
@@ -1839,7 +1966,7 @@ func _hud() -> void:
 	bar.add_theme_constant_override("separation", 10)
 	layer.add_child(bar)
 	_chart(layer)
-	speech.text = "Leone's. A hot dog going cold in front of you. You don't know how you got here.\nWASD walk   Shift run   E talk   M map   F flashlight   Q eat   G next gun"
+	speech.text = "Leone's. A hot dog going cold in front of you. You don't know how you got here. The black dog at your feet seems to know you.\nWASD walk   Shift run   E talk   M map   F flashlight   Q eat   G next gun"
 
 # ---------- map screen (M) ----------
 const RNAME := ["ROUTE 202", "MAIN ST", "BLAISDELL RD", "BERRY RD", "MAPLE ST", "SANBORN RD", "ANNABESSACOOK RD", "N MAIN ST", "WILSON POND RD", "BEACH RD", "ACADEMY RD", "PLEASANT ST", "WAUGAN RD", "BLUE RD", "THOMPSON DR", "WELCH AVE", "GRAY MILL RD", "BACK ST", "NORRIS HILL RD"]
@@ -2470,7 +2597,8 @@ func _talk() -> void:
 		for i in doors.size():
 			if Vector2(doors[i][0].x - player.position.x, doors[i][0].z - player.position.z).length() < 1.7 and absf(doors[i][0].y - player.position.y) < 3:
 				dr = i
-		prompt.text = "E   Take the " + pk.name if not pk.is_empty() else ("E   Get in" if not c.is_empty() else (("E   " + String(doors[dr][4]) if doors[dr].size() > 2 else "E   Try the door") if dr >= 0 else ""))
+		var pet: bool = dog != null and dog.visible and dog.position.distance_to(player.position) < 1.5 and pk.is_empty() and c.is_empty() and dr < 0
+		prompt.text = "E   Pet Kaia" if pet else "E   Take the " + pk.name if not pk.is_empty() else ("E   Get in" if not c.is_empty() else (("E   " + String(doors[dr][4]) if doors[dr].size() > 2 else "E   Try the door") if dr >= 0 else ""))
 		if _e_down():
 			if not pk.is_empty():
 				pk.take.call()
@@ -2487,6 +2615,9 @@ func _talk() -> void:
 				speech.text = ""
 			elif dr >= 0:
 				speech.text = doors[dr][1]
+			elif pet:
+				speech.text = PET[dog_pet % PET.size()]
+				dog_pet += 1
 		if talking >= 0:
 			folk[talking][0].get_child(1).get_meta("ap").play("m/idle", .3)
 			talking = -1
@@ -2602,6 +2733,7 @@ func _physics_process(dt: float) -> void:
 		return
 	if chart.visible:
 		chart.queue_redraw()
+	_dog(dt)
 	_walkers(dt)
 	if not drv.is_empty():
 		_drive(dt)
@@ -2712,6 +2844,10 @@ func _shoot(dir: String) -> void:
 		["in_kwik2", Vector3(float(M.marks.kwik.x) - 5, DEEP + 1.7, float(M.marks.kwik.z) - 2.2), Vector3(float(M.marks.kwik.x) + 4.6, DEEP + 1.1, float(M.marks.kwik.z) + 1.5)],
 		["in_police", Vector3(float(M.marks.police[0]) + 3, DEEP + 1.6, float(M.marks.police[1]) + 3.3), Vector3(float(M.marks.police[0]) - 2.4, DEEP + 1.2, float(M.marks.police[1]) - .5)],
 		["in_police2", Vector3(float(M.marks.police[0]) - 4, DEEP + 1.6, float(M.marks.police[1]) + 3), Vector3(float(M.marks.police[0]) + 3.5, DEEP + 1.1, float(M.marks.police[1]) - 2.5)],
+		["yard4", Vector3(-646, 1.7, 575), Vector3(-660, 1.0, 590)],
+		["yard5", Vector3(-640, 6, 610), Vector3(-665, 0, 640)],
+		["yard6", Vector3(-722, 1.7, 300), Vector3(-712, 1.0, 316)],
+		["dog", Vector3(lx - 4.2, 1.0, lz + 1.2), Vector3(lx - 6, .5, lz + 1.4)],
 		["kwik", Vector3(float(M.marks.kwik.x) + 5, 1.7, float(M.marks.kwik.z) + 21), Vector3(float(M.marks.kwik.x), 2.6, float(M.marks.kwik.z))],
 		["car2", Vector3(-643.5, 1.4, 497), Vector3(-650.5, .7, 492)],
 		["car3", Vector3(-646, 1.4, 425), Vector3(-650.5, .7, 431)],
@@ -2729,6 +2865,11 @@ func _shoot(dir: String) -> void:
 		var t: Vector3 = s[2]
 		cam.global_position = Vector3(p.x, hgt(p.x, p.z) + p.y, p.z) if p.y > -40 else p
 		cam.look_at(Vector3(t.x, hgt(t.x, t.z) + t.y, t.z) if p.y > -40 else t)
+		if s[0] == "dog":
+			dog.position = Vector3(lx + 1.5, hgt(lx + 1.5, lz + 2.5), lz + 2.5)
+			dog.rotation.y = .9
+			cam.global_position = dog.position + Vector3(1.1, .75, 1.3)
+			cam.look_at(dog.position + Vector3(0, .45, 0))
 		flakes.global_position = cam.global_position + Vector3(0, 11, 0)
 		flakes.visible = p.y > -40
 		speech.text = ""

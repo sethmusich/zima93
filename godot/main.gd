@@ -43,6 +43,8 @@ func _ready() -> void:
 	_fire_station()
 	_downtown()
 	_academy()
+	_cumston()
+	_lots_done()
 	_insides()
 	_yards()
 	_cars()
@@ -183,7 +185,7 @@ func _level_lots() -> void:
 	for h in M.houses:
 		spots.append([float(h[1]), float(h[2]), max(float(h[4]), float(h[5])) / 2 + 3.0])
 	for k in ["police", "store", "bakery", "townoff", "cumston", "fire", "leones"]:
-		spots.append([float(M.marks[k][0]), float(M.marks[k][1]), 14.0])
+		spots.append([float(M.marks[k][0]), float(M.marks[k][1]), 24.0 if k == "cumston" else 14.0])
 	spots.append([float(M.marks.kwik.x), float(M.marks.kwik.z), 13.0])
 	spots.append([float(M.marks.home.x), float(M.marks.home.z), 9.0])
 	spots.append([-672.0, 261.6, 27.0])
@@ -346,7 +348,7 @@ func _roads() -> void:
 			var o := Vector2(P[max(i - 1, 0)][0], P[max(i - 1, 0)][1])
 			var d := (q - o).normalized()
 			var s := Vector2(-d.y, d.x)
-			var y: float = r.Y[i]
+			var y: float = float(r.Y[i]) + .04 - .002 * int(r.i)
 			run += p.distance_to(o)
 			st.set_normal(Vector3.UP); st.set_uv(Vector2(0, run / 24.0)); st.add_vertex(Vector3(p.x + s.x * w, y, p.y + s.y * w))
 			st.set_normal(Vector3.UP); st.set_uv(Vector2(1, run / 24.0)); st.add_vertex(Vector3(p.x - s.x * w, y, p.y - s.y * w))
@@ -762,13 +764,7 @@ func _building(kind: String, x: float, z: float, ry: float, height: float, sign:
 	if not sign.is_empty():
 		_board(n.position + front * (depth / 2 + .3) + Vector3(0, 3.4, 0), ry, sign[0], sign[1], sign[2])
 		doors.append([n.position + front * (depth / 2 + .5), sign[3]])
-		var ap := Node3D.new()
-		ap.position = n.position + front * (depth / 2 + 5.2) + Vector3(0, .04, 0)
-		ap.rotation.y = ry
-		add_child(ap)
-		_box(ap, Vector3(max(depth, 12.0) + 6, .07, 10.4), Vector3.ZERO, Color(.3, .31, .34))
-		for li in range(-2, 3):
-			_box(ap, Vector3(.1, .08, 4.2), Vector3(li * 2.8, 0, 2.6), Color(.72, .72, .7))
+		_lot(Vector2(n.position.x, n.position.z) + Vector2(front.x, front.z) * (depth / 2 + .4), ry, max(depth, 12.0) + 8, true)
 		if kind == "brick" or kind == "blue":
 			var aw := Node3D.new()
 			aw.position = n.position + front * (depth / 2 + 1.0) + Vector3(0, 2.6, 0)
@@ -778,6 +774,79 @@ func _building(kind: String, x: float, z: float, ry: float, height: float, sign:
 			_box(aw, Vector3(5.6, .07, 2.1), Vector3.ZERO, ac).rotation.x = .38
 			_box(aw, Vector3(5.6, .3, .05), Vector3(0, -.52, .97), ac)
 	_lamp(n.position + front * (depth / 2 + 1.5) + Vector3(0, 3.0, 0), Color(1, .8, .55), 1.3, 9.0, false)
+
+var lot_st: SurfaceTool
+var lot_noise: FastNoiseLite
+# a ploughed, paved lot that runs from the front of a building out under the edge of the road, lying on the ground
+func _lot(at: Vector2, ry: float, wide: float, stalls: bool, far := 34.0) -> void:
+	if lot_st == null:
+		lot_st = SurfaceTool.new()
+		lot_st.begin(Mesh.PRIMITIVE_TRIANGLES)
+		lot_noise = FastNoiseLite.new(); lot_noise.frequency = .16; lot_noise.seed = 5
+	var f := Vector2(sin(ry), cos(ry)); var r := Vector2(f.y, -f.x)
+	var S := 1.0
+	var nu := int(wide / S)
+	# each strip runs out until it is under a road, so the lot follows a road that comes in at an angle
+	var reach: Array[float] = []
+	var hits: Array[bool] = []
+	var deep := 6.0
+	for i in nu + 1:
+		var c := at + r * ((i - nu / 2.0) * S)
+		var dd := 3.0
+		var got := false
+		while dd < far:
+			if _road_gap(c.x + f.x * dd, c.y + f.y * dd) < -2.5:
+				got = true
+				break
+			dd += 1.0
+		reach.append(dd if got else 16.0)
+		hits.append(got)
+		deep = max(deep, reach[i])
+	var nv := int(ceil(deep / S))
+	var tar := Color(.1, .102, .11); var slush := Color(.5, .54, .6); var snow := Color(.84, .87, .93)
+	for j in nv + 1:
+		for i in nu + 1:
+			var u := (i - nu / 2.0) * S; var v: float = min(j * S, reach[i])
+			var p := at + r * u + f * v
+			var gap := _road_gap(p.x, p.y)
+			var edge: float = min(wide / 2 - absf(u), v + 1.0)
+			if not hits[i]:
+				edge = min(edge, reach[i] - v)
+			var wob: float = lot_noise.get_noise_2d(p.x * 3.0, p.y * 3.0)
+			var sn: float = clamp(lot_noise.get_noise_2d(p.x, p.y) * .8 + .14 + wob * .15, 0.0, .7)
+			var col := tar.lerp(slush, sn).lerp(snow, smoothstep(2.4 + wob, .3, edge))
+			lot_st.set_normal(Vector3.UP); lot_st.set_color(col)
+			lot_st.add_vertex(Vector3(p.x, hgt(p.x, p.y) + (.05 if gap > .8 else .015), p.y))
+			if i % 3 == 0 and j % 3 == 0:
+				_keep_clear(p.x, p.y, 3.0)
+	var b0: int = lot_st.get_meta("n", 0)
+	for j in nv:
+		for i in nu:
+			var k := b0 + j * (nu + 1) + i
+			lot_st.add_index(k); lot_st.add_index(k + 1); lot_st.add_index(k + nu + 1)
+			lot_st.add_index(k + 1); lot_st.add_index(k + nu + 2); lot_st.add_index(k + nu + 1)
+	lot_st.set_meta("n", b0 + (nu + 1) * (nv + 1))
+	if stalls:
+		# painted stalls against the building, never out by the road
+		var ap := Node3D.new()
+		ap.position = Vector3(at.x, hgt(at.x, at.y) + .06, at.y)
+		ap.rotation.y = ry
+		add_child(ap)
+		for li in range(-int(wide / 5.6) + 1, int(wide / 5.6)):
+			var e := at + r * (li * 2.8) + f * 6.0
+			if _road_gap(e.x, e.y) > 1.5:
+				_box(ap, Vector3(.1, .02, 4.2), Vector3(-li * 2.8, 0, 3.6), Color(.62, .62, .6))
+
+func _lots_done() -> void:
+	if lot_st == null:
+		return
+	var mi := MeshInstance3D.new()
+	mi.mesh = lot_st.commit()
+	var m := StandardMaterial3D.new()
+	m.vertex_color_use_as_albedo = true
+	m.roughness = .6
+	mi.material_override = m
+	add_child(mi)
 
 func _downtown() -> void:
 	var mk: Dictionary = M.marks
@@ -790,9 +859,15 @@ func _downtown() -> void:
 	_building("farm", mk.home.x, mk.home.z, E, 7.6, [])
 	doors.append([Vector3(float(mk.home.door[0]), hgt(mk.home.door[0], mk.home.door[1]), float(mk.home.door[1])), "264 Academy Road. Your hand knows this doorknob. The key is not in any of your pockets."])
 	# stand-ins until each of these gets its own model
-	_building("brick", mk.cumston[0], mk.cumston[1], E, 12.0, ["CUMSTON HALL", "Library · Theater · 1900", 3, "The big doors are chained. Somebody is practising scales inside, one note at a time."])
 	_building("brick", M.sites.north.x, M.sites.north.z, 0.0, 15.0, ["TEX TECH", "Third shift only. No visitors.", 4, "A time clock ticks behind the door. Your card is not in the rack. There is a gap where one was."])
 	_kwik()
+	# paved lots that run out to the road
+	_lot(Vector2(float(mk.leones[0]) - 1.5, float(mk.leones[1]) + 1.0), PI / 2, 32.0, true)
+	_lot(Vector2(float(mk.fire[0]) + 7.5, float(mk.fire[1])), PI / 2, 20.0, false)
+	_lot(Vector2(float(mk.kwik.x), float(mk.kwik.z) + 4.3), 0.0, 30.0, false, 40.0)
+	_lot(Vector2(float(mk.kwik.x) + 7.6, float(mk.kwik.z)), PI / 2, 14.0, false, 40.0)
+	_lot(Vector2(-672.0 - 9.5, 261.6), -PI / 2, 7.0, false, 60.0)
+	_lot(Vector2(float(mk.cumston[0]) - 9.0, float(mk.cumston[1])), -PI / 2, 6.0, false, 40.0)
 
 # the Kwik Shop, from Seth's photo: a low tan store under a dark shingle roof, ice chest, gas sign on a pole
 func _kwik() -> void:
@@ -848,6 +923,156 @@ func _kwik() -> void:
 	_lamp(root.position + Vector3(.6, 3.0, 6.0), Color(1, .84, .6), 1.8, 13.0, true)
 	_lamp(root.position + Vector3(6.6, 5.2, 8.5), Color(1, .9, .8), 1.0, 9.0, false)
 	doors.append([root.position + Vector3(.6, 0, 4.6), "The bell over the door rings. Nobody at the register. The coffee pot is full and still hot."])
+
+# ---------- Cumston Hall, from Seth's photo ----------
+func _gable(root: Node3D, w: float, d: float, rise: float, pos: Vector3, col: Color) -> void:
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var a := Vector3(-w / 2, 0, d / 2); var b := Vector3(w / 2, 0, d / 2); var t := Vector3(0, rise, d / 2)
+	var a2 := Vector3(-w / 2, 0, -d / 2); var b2 := Vector3(w / 2, 0, -d / 2); var t2 := Vector3(0, rise, -d / 2)
+	for tri in [[a, t, b], [b2, t2, a2], [a, a2, t2], [a, t2, t], [b, t, t2], [b, t2, b2]]:
+		for v: Vector3 in tri:
+			st.add_vertex(v)
+	st.generate_normals()
+	var mi := MeshInstance3D.new()
+	mi.mesh = st.commit()
+	var m := _mat(col)
+	m.cull_mode = BaseMaterial3D.CULL_DISABLED
+	mi.material_override = m
+	mi.position = pos
+	root.add_child(mi)
+
+func _cyl(root: Node3D, r0: float, r1: float, h: float, pos: Vector3, col: Color, glow := 0.0) -> MeshInstance3D:
+	var mi := MeshInstance3D.new()
+	var cm := CylinderMesh.new()
+	cm.top_radius = r0; cm.bottom_radius = r1; cm.height = h; cm.radial_segments = 10; cm.rings = 1
+	mi.mesh = cm
+	mi.material_override = _mat(col, glow)
+	mi.position = pos
+	root.add_child(mi)
+	return mi
+
+func _cumston() -> void:
+	var at: Array = M.marks.cumston
+	var cx := float(at[0]); var cz := float(at[1])
+	var root := Node3D.new()
+	root.position = Vector3(cx, hgt(cx, cz) - .03, cz)
+	root.rotation.y = -PI / 2     # the front faces Main Street, to the west
+	add_child(root)
+	for k in range(-3, 4):
+		_keep_clear(cx, cz + k * 5.0, 12.0)
+		_keep_clear(cx - 12, cz + k * 5.0, 8.0)
+	var wall := Color(.74, .66, .5)
+	var trim := Color(.88, .87, .82)
+	var base := Color(.42, .3, .26)
+	var slate := Color(.62, .65, .7)       # dark roofs under a coat of snow
+	var dark := Color(.16, .2, .18)
+	# main block, with a stone base and white bands
+	_box(root, Vector3(18, 8, 12), Vector3(-2, 4, 0), wall)
+	_box(root, Vector3(18.2, 1.0, 12.2), Vector3(-2, .5, 0), base)
+	_box(root, Vector3(18.3, .3, 12.3), Vector3(-2, 4.3, 0), trim)
+	_box(root, Vector3(18.5, .4, 12.5), Vector3(-2, 8.1, 0), trim)
+	_hip(root, 19.2, 13.2, 3.4, Vector3(-2, 8.3, 0), slate)
+	# the gabled centre, three tall arched windows for the theater
+	_box(root, Vector3(7.4, 9.6, 1.6), Vector3(-2, 4.8, 6.6), wall)
+	_box(root, Vector3(7.6, 1.0, 1.7), Vector3(-2, .5, 6.65), base)
+	_box(root, Vector3(7.8, .35, 1.9), Vector3(-2, 9.7, 6.65), trim)
+	_gable(root, 8.2, 2.2, 2.9, Vector3(-2, 9.85, 6.6), slate)
+	_gable(root, 6.6, 1.7, 2.3, Vector3(-2, 9.9, 6.68), wall)
+	_disc(root, .7, Vector3(-2, 10.9, 7.54), trim)
+	var fz := 7.42
+	for wx: float in [-4.2, -2.0, .2]:
+		_window(root, wx, 6.3, fz, 1.5, 2.6, wx == -2.0, true)
+	_window(root, -4.3, 2.6, fz, 1.3, 1.9, true, true)
+	_window(root, .3, 2.6, fz, 1.3, 1.9, false, true)
+	# the doors, under a small arched porch
+	_box(root, Vector3(2.2, 2.7, .12), Vector3(-2, 1.85, fz), Color(.2, .12, .08))
+	_disc(root, 1.1, Vector3(-2, 3.2, fz), Color(1, .85, .6), 1.0)
+	for px: float in [-3.6, -.4]:
+		_box(root, Vector3(.3, 3.3, .3), Vector3(px, 1.65, 9.0), trim)
+	_box(root, Vector3(3.9, .3, 2.0), Vector3(-2, 3.45, 8.3), trim)
+	_gable(root, 4.1, 2.1, 1.0, Vector3(-2, 3.6, 8.3), slate)
+	_box(root, Vector3(3.6, .5, 1.8), Vector3(-2, .25, 8.4), base)
+	# windows along the rest of the front and the south side
+	for wx: float in [-9.3, -7.0]:
+		_window(root, wx, 2.6, 6.03, 1.2, 1.9, wx < -8, true)
+		_window(root, wx, 6.2, 6.03, 1.2, 2.0, false, true)
+	for wz: float in [-3.5, 0.0, 3.5]:
+		for wy: float in [2.6, 6.2]:
+			var sw := Node3D.new()
+			sw.position = Vector3(-11.03, 0, wz)
+			sw.rotation.y = -PI / 2
+			root.add_child(sw)
+			_window(sw, 0, wy, 0, 1.2, 1.9, false, true)
+	# the tower: square, banded, an open belfry, corner turrets and a steep pointed roof
+	var tx := 8.6; var tz := 4.6
+	_box(root, Vector3(5.2, 17.5, 5.2), Vector3(tx, 8.75, tz), wall)
+	_box(root, Vector3(5.4, 1.0, 5.4), Vector3(tx, .5, tz), base)
+	for by: float in [4.3, 8.2, 12.4, 15.2]:
+		_box(root, Vector3(5.5, .32, 5.5), Vector3(tx, by, tz), trim)
+	_box(root, Vector3(5.9, .45, 5.9), Vector3(tx, 17.6, tz), trim)
+	_hip(root, 6.2, 6.2, 5.2, Vector3(tx, 17.8, tz), slate)
+	_box(root, Vector3(.08, 1.6, .08), Vector3(tx, 23.6, tz), Color(.1, .1, .1))
+	_box(root, Vector3(.7, .07, .07), Vector3(tx, 24.1, tz), Color(.1, .1, .1))
+	for q in 4:
+		var ang := q * PI / 2
+		var face := Node3D.new()
+		face.position = Vector3(tx + sin(ang) * 2.62, 0, tz + cos(ang) * 2.62)
+		face.rotation.y = ang
+		root.add_child(face)
+		for ax: float in [-1.4, 0.0, 1.4]:
+			_box(face, Vector3(.8, 1.6, .1), Vector3(ax, 13.7, 0), dark)       # belfry openings
+			_disc(face, .4, Vector3(ax, 14.5, 0), dark)
+		_window(face, -.9, 10.0, 0, 1.0, 1.7, q == 0, true)
+		_window(face, .9, 10.0, 0, 1.0, 1.7, false, true)
+		_window(face, 0, 6.2, 0, 1.2, 1.9, false, true)
+		_window(face, 0, 2.6, 0, 1.2, 1.9, q == 0, true)
+		var cxx := tx + (2.7 if q % 2 == 0 else -2.7) * (1.0 if q < 2 else -1.0)
+		var czz := tz + (2.7 if q < 2 else -2.7) * (1.0 if q % 2 == 0 else 1.0)
+		_cyl(root, .55, .55, 3.4, Vector3(tx + (2.7 if q == 0 or q == 1 else -2.7), 15.6, tz + (2.7 if q == 0 or q == 3 else -2.7)), wall)
+		_cyl(root, 0.0, .7, 1.7, Vector3(tx + (2.7 if q == 0 or q == 1 else -2.7), 18.15, tz + (2.7 if q == 0 or q == 3 else -2.7)), slate)
+	# the low wing to the north with its carriage porch
+	_box(root, Vector3(9, 4.2, 9), Vector3(-15.5, 2.1, -.5), wall)
+	_box(root, Vector3(9.2, 1.0, 9.2), Vector3(-15.5, .5, -.5), base)
+	_box(root, Vector3(9.4, .3, 9.4), Vector3(-15.5, 4.3, -.5), trim)
+	_hip(root, 9.9, 9.9, 2.6, Vector3(-15.5, 4.45, -.5), slate)
+	for wx: float in [-17.6, -13.4]:
+		_window(root, wx, 2.5, 4.03, 1.2, 1.8, wx > -15, true)
+	for px: float in [-13.2, -9.6]:
+		for pz: float in [5.2, 8.6]:
+			_box(root, Vector3(.35, 3.2, .35), Vector3(px, 1.6, pz), trim)
+	_box(root, Vector3(4.4, .3, 4.2), Vector3(-11.4, 3.35, 6.9), trim)
+	_hip(root, 4.8, 4.6, 1.3, Vector3(-11.4, 3.5, 6.9), slate)
+	_box(root, Vector3(1.0, 3.0, 1.0), Vector3(-6, 12.3, -2), Color(.4, .2, .16))      # chimney
+	# hedges, the sign, and the town's tree, lit early this year
+	for hx: float in [-7.5, 3.5]:
+		_box(root, Vector3(3.4, .9, 1.1), Vector3(hx, .45, 8.6), Color(.09, .17, .11))
+	_board(root.to_global(Vector3(4.5, 1.5, 15.5)), -PI / 2, "CUMSTON HALL", "Library · Theater · 1900", 3)
+	for lx: float in [3.2, 5.8]:
+		_box(root, Vector3(.16, 1.2, .16), Vector3(lx, .5, 15.45), trim)
+	_cyl(root, 0.0, 2.3, 7.0, Vector3(-2, 4.2, 16.5), Color(.07, .2, .12))
+	_cyl(root, .25, .25, .9, Vector3(-2, .45, 16.5), Color(.2, .14, .1))
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 1900
+	var bulbs := [Color(1, .15, .1), Color(.2, .9, .3), Color(.25, .45, 1), Color(1, .8, .2), Color(1, 1, .9)]
+	for i in 46:
+		var hh := rng.randf_range(.9, 7.2)
+		var rr := 2.3 * (1.0 - (hh - .7) / 7.0) + .06
+		var an := rng.randf() * TAU
+		_glowput(bulbs[i % 5], Vector3(.13, .13, .13), root.to_global(Vector3(-2 + cos(an) * rr, hh, 16.5 + sin(an) * rr)))
+	_box(root, Vector3(.4, .4, .4), Vector3(-2, 7.9, 16.5), Color(1, .9, .5), 3.0)
+	_lamp(root.to_global(Vector3(-2, 4.0, 13.5)), Color(1, .85, .6), 1.6, 12.0, false)
+	_lamp(root.to_global(Vector3(-2, 3.0, 9.6)), Color(1, .8, .55), 1.4, 10.0, true)
+	var body := StaticBody3D.new()
+	for c in [[Vector3(18, 9, 12), Vector3(-2, 4.5, 0)], [Vector3(7.4, 9, 1.6), Vector3(-2, 4.5, 6.6)], [Vector3(5.2, 18, 5.2), Vector3(tx, 9, tz)], [Vector3(9, 5, 9), Vector3(-15.5, 2.5, -.5)], [Vector3(1.6, 6, 1.6), Vector3(-2, 3, 16.5)]]:
+		var cs := CollisionShape3D.new()
+		var bs := BoxShape3D.new()
+		bs.size = c[0]
+		cs.shape = bs
+		cs.position = c[1]
+		body.add_child(cs)
+	root.add_child(body)
+	doors.append([root.to_global(Vector3(-2, 0, 9.4)), "The big doors are chained. Somebody is practising scales inside, one note at a time."])
 
 # ---------- Monmouth Academy, from Seth's photo ----------
 func _brick() -> StandardMaterial3D:
@@ -1433,7 +1658,7 @@ func _yards() -> void:
 		_mark(hgrid, h[1], h[2], max(float(h[4]), float(h[5])) / 2)
 		_mark(lots, h[1], h[2], 17.0)
 	for k in ["police", "store", "bakery", "townoff", "cumston", "fire", "leones"]:
-		_mark(hgrid, M.marks[k][0], M.marks[k][1], 12.0)
+		_mark(hgrid, M.marks[k][0], M.marks[k][1], 20.0 if k == "cumston" else 12.0)
 		_mark(lots, M.marks[k][0], M.marks[k][1], 20.0)
 	_mark(hgrid, M.marks.kwik.x, M.marks.kwik.z, 12.0)
 	_mark(lots, M.marks.kwik.x, M.marks.kwik.z, 22.0)
@@ -1877,7 +2102,7 @@ func _yards() -> void:
 		mi.multimesh = mm
 		mi.material_override = _mat(Color(part[0]), 2.5 if part.size() > 3 else 0.0)
 		mi.position = centre
-		mi.visibility_range_end = 260
+		mi.visibility_range_end = 190
 		add_child(mi)
 		total += L.size()
 	print("yard pieces ", total, " in ", bat.size(), " batches, driveway cars ", drivecars)
@@ -2015,10 +2240,14 @@ func _drive(dt: float) -> void:
 var taken := {}  # 4 m cells where nothing may be planted
 
 func _keep_clear(x: float, z: float, r: float) -> void:
+	# a round patch, not a square: only the 4 m squares whose middle is inside it
 	var n := int(ceil(r / 4.0))
+	var cx := int(floor(x / 4.0)); var cz := int(floor(z / 4.0))
+	taken[Vector2i(cx, cz)] = true
 	for a in range(-n, n + 1):
 		for b in range(-n, n + 1):
-			taken[Vector2i(int(floor(x / 4.0)) + a, int(floor(z / 4.0)) + b)] = true
+			if Vector2((cx + a) * 4.0 + 2.0 - x, (cz + b) * 4.0 + 2.0 - z).length() <= r + .8:
+				taken[Vector2i(cx + a, cz + b)] = true
 
 func _parts(path: String, height: float) -> Array:
 	# the meshes of one model with the transform that stands it on the ground at the given height
@@ -2055,7 +2284,7 @@ func _trees() -> void:
 	for p in M.rail:
 		_keep_clear(p[0], p[1], 5.0)
 	for h in M.houses:
-		_keep_clear(h[1], h[2], 7.0)
+		_keep_clear(h[1], h[2], max(float(h[4]), float(h[5])) / 2 + 3.5)
 	for r in M.mapr:
 		_keep_clear(float(r[0]) + float(r[2]) / 2, float(r[1]) + float(r[3]) / 2, max(float(r[2]), float(r[3])) / 2 + 7)
 	var kinds := [_parts("res://assets/nature/pine.glb", 1.0), _parts("res://assets/nature/spruce.glb", 1.0), _parts("res://assets/nature/deadpine.glb", 1.0)]
@@ -2114,7 +2343,7 @@ func _trees() -> void:
 			var mi := MultiMeshInstance3D.new()
 			mi.multimesh = mm
 			mi.position = centre
-			mi.visibility_range_end = 330
+			mi.visibility_range_end = 235
 			mi.visibility_range_end_margin = 20
 			mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF if key.z == 2 else GeometryInstance3D.SHADOW_CASTING_SETTING_ON
 			add_child(mi)
@@ -3321,6 +3550,8 @@ func _shoot(dir: String) -> void:
 		["town2", Vector3(-640, 1.7, 372), Vector3(-628, 3.5, 350)],
 		["town3", Vector3(-655, 9, 610), Vector3(-675, 0, 650)],
 		["town4", Vector3(-700, 1.7, 345), Vector3(-715, 1.5, 318)],
+		["cumston", Vector3(float(M.marks.cumston[0]) - 34, 2.0, float(M.marks.cumston[1]) + 16), Vector3(float(M.marks.cumston[0]), 8.5, float(M.marks.cumston[1]) - 2)],
+		["cumston2", Vector3(float(M.marks.cumston[0]) - 22, 1.7, float(M.marks.cumston[1]) - 9), Vector3(float(M.marks.cumston[0]) - 2, 6, float(M.marks.cumston[1]) + 2)],
 		["kwik", Vector3(float(M.marks.kwik.x) + 5, 1.7, float(M.marks.kwik.z) + 21), Vector3(float(M.marks.kwik.x), 2.6, float(M.marks.kwik.z))],
 		["car2", Vector3(-643.5, 1.4, 497), Vector3(-650.5, .7, 492)],
 		["car3", Vector3(-646, 1.4, 425), Vector3(-650.5, .7, 431)],

@@ -2462,6 +2462,31 @@ func _street_lights() -> void:
 	print("street lights ", lit)
 
 # ---------- sky, weather ----------
+var env: Environment
+var sun: DirectionalLight3D
+var grain_mat: ShaderMaterial
+var indoor := 0.0
+# under a roof the picture changes: no fog, little grey daylight, colour comes back, the lamps do the work
+func _process(dt: float) -> void:
+	if env == null or cam == null:
+		return
+	var from: Vector3 = cam.global_position if shooting or player == null else player.global_position + Vector3(0, 1.2, 0)
+	var q := PhysicsRayQueryParameters3D.create(from, from + Vector3(0, 6, 0))
+	var roofed := from.y < -40.0 or not get_world_3d().direct_space_state.intersect_ray(q).is_empty()
+	indoor = move_toward(indoor, 1.0 if roofed else 0.0, dt * (30.0 if shooting else 1.6))
+	var k := indoor
+	env.fog_density = lerp(.034, .006, k)
+	env.ambient_light_energy = lerp(.85, .32, k)
+	env.ambient_light_color = Color(.72, .73, .76).lerp(Color(.62, .5, .42), k)
+	env.adjustment_saturation = lerp(.5, 1.0, k)
+	env.adjustment_contrast = lerp(1.08, 1.16, k)
+	env.glow_intensity = lerp(.25, .5, k)
+	sun.light_energy = lerp(.4, .12, k)
+	if grain_mat:
+		grain_mat.set_shader_parameter("amt", lerp(1.0, .45, k))
+	if flakes:
+		flakes.emitting = k < .5
+
 func _sky() -> void:
 	var en := Environment.new()
 	en.background_mode = Environment.BG_COLOR
@@ -2481,6 +2506,7 @@ func _sky() -> void:
 	en.adjustment_enabled = true
 	en.adjustment_saturation = .5
 	en.adjustment_contrast = 1.08
+	env = en
 	var we := WorldEnvironment.new()
 	we.environment = en
 	add_child(we)
@@ -2494,6 +2520,7 @@ func _sky() -> void:
 	moon.directional_shadow_max_distance = 90
 	moon.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS
 	add_child(moon)
+	sun = moon
 
 func _snowfall() -> void:
 	flakes = GPUParticles3D.new()
@@ -2547,12 +2574,12 @@ func _load_anims() -> void:
 		anims[k[0]] = an
 		sc.free()
 
-func _skin(part: String, tint: Color) -> StandardMaterial3D:
-	var key := part + tint.to_html()
+func _skin(part: String, tint: Color, who := "m07") -> StandardMaterial3D:
+	var key := who + part + tint.to_html()
 	if skins.has(key):
 		return skins[key]
 	var m := StandardMaterial3D.new()
-	m.albedo_texture = load(PEOPLE + "m07/m013_%s_color.png" % part)
+	m.albedo_texture = load(PEOPLE + ("m07/m013_%s_color.png" % part if who == "m07" else "%s/%s.png" % [who, part]))
 	m.albedo_color = tint
 	m.roughness = .85
 	if part == "opacity":
@@ -2560,17 +2587,18 @@ func _skin(part: String, tint: Color) -> StandardMaterial3D:
 		m.alpha_scissor_threshold = .4
 		m.cull_mode = BaseMaterial3D.CULL_DISABLED
 	else:
-		m.normal_enabled = true
-		m.normal_texture = load(PEOPLE + "m07/m013_%s_normal.png" % part)
+		if who == "m07":
+			m.normal_enabled = true
+			m.normal_texture = load(PEOPLE + "m07/m013_%s_normal.png" % part)
 	skins[key] = m
 	return m
 
-func _person(coat: Color) -> Node3D:
-	var n: Node3D = load(PEOPLE + "m07/m07.fbx").instantiate()
+func _person(coat: Color, who := "m07") -> Node3D:
+	var n: Node3D = load(PEOPLE + "%s/%s.fbx" % [who, who]).instantiate()
 	var mesh: MeshInstance3D = n.find_children("*", "MeshInstance3D", true, false)[0]
-	mesh.set_surface_override_material(0, _skin("body", coat))
-	mesh.set_surface_override_material(1, _skin("head", Color.WHITE))
-	mesh.set_surface_override_material(2, _skin("opacity", Color.WHITE))
+	mesh.set_surface_override_material(0, _skin("body", coat, who))
+	mesh.set_surface_override_material(1, _skin("head", Color.WHITE, who))
+	mesh.set_surface_override_material(2, _skin("opacity", Color.WHITE, who))
 	var ap: AnimationPlayer = n.get_node("AnimationPlayer")
 	var lib := AnimationLibrary.new()
 	for k in anims:
@@ -2588,7 +2616,7 @@ var speech: Label
 const SAY := ["The mill's been quiet since Thursday. Quiet like it's listening.", "I knew your face once. I'm almost sure.", "I walk so that I know which way I'm facing.", "Don't stop under the lamps that flicker. Those aren't flickering, they're blinking.", "You have a kind face. Keep it.", "I had a dream it was the fair, and nobody could find their way off the midway.", "I'd offer you a cigarette, but I'm down to the one I don't smoke.", "They lit the tree at Cumston Hall early this year. So there'd be something to walk towards.", "From the top of the hill on 202 you can see over the fog. There's nothing over it.", "Ice went out on Cochnewagon in April. It's back. It came back too fast.", "You can't get there from here. Not anymore.", "Ayuh. Cold."]
 var walkers: Array = []
 
-func _npc(nm: String, x: float, z: float, ry: float, coat: Color, lines: Array) -> Array:
+func _npc(nm: String, x: float, z: float, ry: float, coat: Color, lines: Array, who := "m07") -> Array:
 	var body := StaticBody3D.new()
 	var cs := CollisionShape3D.new()
 	var cap := CapsuleShape3D.new()
@@ -2597,7 +2625,7 @@ func _npc(nm: String, x: float, z: float, ry: float, coat: Color, lines: Array) 
 	cs.shape = cap
 	cs.position.y = .85
 	body.add_child(cs)
-	body.add_child(_person(coat))
+	body.add_child(_person(coat, who))
 	body.position = Vector3(x, hgt(x, z), z)
 	body.rotation.y = ry
 	add_child(body)
@@ -2618,6 +2646,39 @@ func _side(z: float, off: float) -> Vector2:
 		n = -n
 	return Vector2(P[bi][0], P[bi][1]) + n * off
 
+# somebody sitting down: on a stool or a booth bench
+func _seat(f: Array, pos: Vector3, ry: float) -> void:
+	f[0].position = pos
+	f[0].rotation.y = ry
+	f[0].set_meta("seated", true)
+	f[0].get_child(1).get_meta("ap").play("m/sit")
+
+# Leone's is open and it has its regulars
+func _leones_people() -> void:
+	var at: Array = M.marks.leones
+	var lx := float(at[0]); var lz := float(at[1])
+	var fl := hgt(lx, lz) + .1
+	var dot := _npc("Dot, behind the counter", 0, 0, PI / 2, Color(.9, .88, .85), ["More coffee? You've had four. You said thank you each time like it was the first.", "You came in out of the snow about an hour ago. Didn't give a name. Dog walked in right behind you like she owned the place.", "Leone's been dead since '81. I just never changed the sign. Folks would get lost.", "You paid already. Twenty dollar bill, crisp. Don't see many crisp ones this time of year."], "f09")
+	dot[0].position = Vector3(lx - 12.7, fl, lz - .2)
+	var old := _npc("Old man at the counter", 0, 0, 0, Color(.8, .78, .74), ["Ayuh.", "Snow like this in '52. Lost two men off the ice at Cochnewagon. Found one.", "You've got your father's walk. Whoever he was.", "Don't go up Academy Road after the light quits blinking. That's all I'll say."], "m03")
+	_seat(old, Vector3(lx - 10.62, fl + .34, lz - 2.42), -PI / 2)
+	var plow := _npc("Plow driver in the booth", 0, 0, 0, Color(.85, .82, .78), ["Been out since four. Road's shut at 202 both ways. Nobody's leaving town tonight, bub.", "I plowed Main twice. Second time there were footprints down the middle. Bare feet.", "Tex Tech's running third shift. I didn't think they had a third shift."], "m05")
+	_seat(plow, Vector3(lx - 3.28, fl - .02, lz - 4.56), 0.0)
+	var wife := _npc("Woman by the window", 0, 0, 0, Color(.85, .82, .8), ["I'm waiting on my husband. He went out to warm up the car.", "What time is it? No, don't tell me.", "That's a good dog. She keeps looking at the door."], "f04")
+	_seat(wife, Vector3(lx - 9.62, fl - .02, lz - 6.12), PI)
+	# your place at the counter: a hot dog going cold, coffee, the check
+	var c := Node3D.new()
+	c.position = Vector3(lx - 11.35, fl + .98, lz + .85)
+	add_child(c)
+	_box(c, Vector3(.26, .02, .26), Vector3(0, 0, 0), Color(.9, .9, .86))
+	_box(c, Vector3(.07, .05, .2), Vector3(0, .035, 0), Color(.82, .66, .4))
+	_box(c, Vector3(.035, .04, .22), Vector3(0, .06, 0), Color(.6, .22, .16))
+	_box(c, Vector3(.012, .01, .2), Vector3(0, .083, 0), Color(.85, .7, .1))
+	_box(c, Vector3(.09, .1, .09), Vector3(.03, .05, .3), Color(.88, .88, .84))
+	_box(c, Vector3(.07, .01, .07), Vector3(.03, .1, .3), Color(.16, .09, .05))
+	_box(c, Vector3(.1, .004, .16), Vector3(.02, .002, -.28), Color(.8, .86, .78))
+	_lamp(c.position + Vector3(0, .9, 0), Color(1, .8, .55), .5, 2.5, false)
+
 func _people() -> void:
 	var mk: Dictionary = M.marks
 	var chief := _npc("Chief Annese", 0, 0, 0.0, Color(.62, .5, .38), ["Sit down a minute. You came in on foot? From which way?", "No wallet, no licence, no name. I've had the job nineteen years and that's a first for December.", "Stay in town where I can find you. And stay off the ice after dark.", "If you remember anything, anything at all, you come and tell me before you tell anybody else."])
@@ -2625,8 +2686,9 @@ func _people() -> void:
 	_hat(chief[0])
 	var clerk := _npc("Kwik Shop clerk", 0, 0, -PI / 2, Color(.75, .4, .35), ["Coffee's fresh. Made it an hour ago. Or yesterday. The clock's been funny.", "You want Italians, they're by the door. Take them. Nobody's paying this week.", "Annese was in asking about you. Before you got here. I thought that was strange too.", "Don't go down to the beach. That's not advice, it's just what people have stopped doing."])
 	clerk[0].position = Vector3(float(mk.kwik.x) + 4.6, DEEP, float(mk.kwik.z) + 1.5)
+	_leones_people()
 	_npc("Town clerk", _side(mk.townoff[1], 7.8).x, float(mk.townoff[1]), -PI / 2, Color(.7, .6, .6), ["Office is closed till Monday. I only came by for the heat bill.", "Every deed in this town is in that building. Births, too. You could look yourself up, if you had a name to give me.", "Somebody paid the taxes on the old Academy Road place in cash. Left it in the night box. No note."])
-	_npc("Girl from the bakery", _side(float(mk.bakery[1]) + 1, 7.8).x, float(mk.bakery[1]) + 1, -PI / 2, Color(.6, .8, 1), ["We're out of everything but molasses doughnuts. They're the best ones anyway.", "The Theater's dark till summer. You can hear the piano some nights, though.", "You were in Leone's all afternoon. People noticed."])
+	_npc("Girl from the bakery", _side(float(mk.bakery[1]) + 1, 7.8).x, float(mk.bakery[1]) + 1, -PI / 2, Color(.88, .86, .84), ["We're out of everything but molasses doughnuts. They're the best ones anyway.", "The Theater's dark till summer. You can hear the piano some nights, though.", "You were in Leone's all afternoon. People noticed."], "f07")
 	# people out walking along the edge of Main Street and Academy Road
 	var coats := [Color(.8, .5, .4), Color(.5, .7, .5), Color(.8, .8, .6), Color(.6, .5, .8), Color(.9, .6, .7), Color(.5, .6, .6), Color(.75, .65, .5), Color(.6, .6, .7), Color(.7, .5, .5), Color(.5, .55, .45), Color(.65, .6, .55), Color(.55, .5, .6)]
 	var k := 0
@@ -2704,10 +2766,11 @@ func _hud() -> void:
 	gr.set_anchors_preset(Control.PRESET_FULL_RECT)
 	gr.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	var sh := Shader.new()
-	sh.code = "shader_type canvas_item;\nvoid fragment(){ vec2 px = floor(UV * vec2(854.0, 480.0)); float n = fract(sin(dot(px + floor(TIME * 20.0) * 17.13, vec2(12.9898, 78.233))) * 43758.5453); float v = smoothstep(.45, .95, length(UV - .5) * 1.25); COLOR = vec4(mix(vec3(n), vec3(0.0), v), mix(.06, .45, v)); }"
+	sh.code = "shader_type canvas_item;\nuniform float amt = 1.0;\nvoid fragment(){ vec2 px = floor(UV * vec2(854.0, 480.0)); float n = fract(sin(dot(px + floor(TIME * 20.0) * 17.13, vec2(12.9898, 78.233))) * 43758.5453); float v = smoothstep(.45, .95, length(UV - .5) * 1.25); COLOR = vec4(mix(vec3(n), vec3(0.0), v), mix(.06 * amt, .45, v)); }"
 	var sm := ShaderMaterial.new()
 	sm.shader = sh
 	gr.material = sm
+	grain_mat = sm
 	layer.add_child(gr)
 	prompt = _label(layer, Control.PRESET_CENTER_BOTTOM, -300, -215, 300, -185, 20)
 	prompt.add_theme_color_override("font_color", Color(1, .9, .7))
@@ -3375,7 +3438,8 @@ func _talk() -> void:
 				speech.text = PET[dog_pet % PET.size()]
 				dog_pet += 1
 		if talking >= 0:
-			folk[talking][0].get_child(1).get_meta("ap").play("m/idle", .3)
+			if not folk[talking][0].has_meta("seated"):
+				folk[talking][0].get_child(1).get_meta("ap").play("m/idle", .3)
 			talking = -1
 			speech.text = ""
 		return
@@ -3385,9 +3449,10 @@ func _talk() -> void:
 		talking = near
 		speech.text = f[1] + ":  " + f[2][f[3]]
 		f[3] = (f[3] + 1) % f[2].size()
-		f[0].get_child(1).get_meta("ap").play("m/talk", .3)
-		var to: Vector3 = player.position - f[0].position
-		f[0].rotation.y = atan2(to.x, to.z)
+		if not f[0].has_meta("seated"):
+			f[0].get_child(1).get_meta("ap").play("m/talk", .3)
+			var to: Vector3 = player.position - f[0].position
+			f[0].rotation.y = atan2(to.x, to.z)
 
 var e_was := false
 func _e_down() -> bool:
@@ -3429,7 +3494,7 @@ func _player() -> void:
 	arm.add_child(cam)
 	# inside Leone's, by the counter
 	var at: Array = M.marks.leones
-	start = Vector3(float(at[0]) - 6, hgt(at[0] - 6, at[1] + 1) + .6, float(at[1]) + 1)
+	start = Vector3(float(at[0]) - 9.9, hgt(at[0], at[1]) + .6, float(at[1]) + .85)   # on your feet at your stool
 	player.position = start
 	yaw = -PI / 2
 	pitch = -.12
@@ -3597,6 +3662,12 @@ func _shoot(dir: String) -> void:
 		["new_cabin", Vector3(-677.0, 3.0, 725.2), Vector3(-662.0, 2.5, 718.2)],
 		["new_cottage", Vector3(-679.4, 3.0, 664.6), Vector3(-694.4, 2.5, 671.6)],
 		["new_oldwood", Vector3(-144.2, 3.0, 406.4), Vector3(-129.2, 2.5, 399.4)],
+		["start", Vector3(lx - 7.6, 1.75, lz + 2.4), Vector3(lx - 11.6, 1.0, lz - .6)],
+		["booth", Vector3(lx - 6.2, 1.5, lz - 1.2), Vector3(lx - 3.3, .9, lz - 4.4)],
+		["in1", Vector3(lx - 8, 1.6, lz - .6), Vector3(lx - 15, 1.1, lz - 6)],
+		["in2", Vector3(lx - 8, 1.6, lz - .6), Vector3(lx - 15, 1.1, lz + 6)],
+		["in3", Vector3(lx - 16, 1.7, lz - 5), Vector3(lx - 9, 1.0, lz + 3)],
+		["in4", Vector3(lx - 16, 1.7, lz + 5), Vector3(lx - 9, 1.0, lz - 3)],
 		["chief", Vector3(lx + 17, 1.6, lz - 24), Vector3(float(M.marks.police[0]) + 10.5, 1.2, float(M.marks.police[1]) + 2)],
 		["door_out", Vector3(lx + 1.5, 1.5, lz + 1.5), Vector3(lx - 5, 1.0, lz - .6)],
 		["door_side", Vector3(lx - 2.5, 1.2, lz - 5.5), Vector3(lx - 3.2, .6, lz - .6)],

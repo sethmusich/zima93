@@ -89,7 +89,10 @@ func hgt(x: float, z: float) -> float:
 	var i := int(u); var j := int(v); var a := u - i; var b := v - j
 	var H: Array = M.h
 	var k := j * nx + i
-	return lerp(lerp(float(H[k]), float(H[k + 1]), a), lerp(float(H[k + nx]), float(H[k + nx + 1]), a), b)
+	if a + b <= 1.0:
+		return float(H[k]) + (float(H[k + 1]) - float(H[k])) * a + (float(H[k + nx]) - float(H[k])) * b
+	var c := float(H[k + nx + 1])
+	return c + (float(H[k + nx]) - c) * (1.0 - a) + (float(H[k + 1]) - c) * (1.0 - b)
 
 func _ground() -> void:
 	var st := SurfaceTool.new()
@@ -778,6 +781,9 @@ func _building(kind: String, x: float, z: float, ry: float, height: float, sign:
 			_box(aw, Vector3(5.6, .3, .05), Vector3(0, -.52, .97), ac)
 	_lamp(n.position + front * (depth / 2 + 1.5) + Vector3(0, 3.0, 0), Color(1, .8, .55), 1.3, 9.0, false)
 
+var paved := {}     # 2 m squares under a lot: no kerb, sidewalk or bench there
+func _paved(x: float, z: float) -> bool:
+	return paved.has(Vector2i(int(floor(x / 2.0)), int(floor(z / 2.0))))
 var lot_st: SurfaceTool
 var lot_noise: FastNoiseLite
 # a ploughed, paved lot that runs from the front of a building out under the edge of the road, lying on the ground
@@ -798,8 +804,16 @@ func _lot(at: Vector2, ry: float, wide: float, stalls: bool, far := 34.0) -> voi
 		var dd := 3.0
 		var got := false
 		while dd < far:
-			if _road_gap(c.x + f.x * dd, c.y + f.y * dd) < -2.5:
+			if _road_gap(c.x + f.x * dd, c.y + f.y * dd) < -1.4:
 				got = true
+				# find the exact spot, so the lot ends in a clean line along the road
+				var lo := dd - 1.0
+				for it in 7:
+					var mid := (lo + dd) / 2
+					if _road_gap(c.x + f.x * mid, c.y + f.y * mid) < -1.4:
+						dd = mid
+					else:
+						lo = mid
 				break
 			dd += 1.0
 		reach.append(dd if got else 16.0)
@@ -819,7 +833,12 @@ func _lot(at: Vector2, ry: float, wide: float, stalls: bool, far := 34.0) -> voi
 			var sn: float = clamp(lot_noise.get_noise_2d(p.x, p.y) * .8 + .14 + wob * .15, 0.0, .7)
 			var col := tar.lerp(slush, sn).lerp(snow, smoothstep(2.4 + wob, .3, edge))
 			lot_st.set_normal(Vector3.UP); lot_st.set_color(col)
-			lot_st.add_vertex(Vector3(p.x, hgt(p.x, p.y) + (.05 if gap > .8 else .015), p.y))
+			var lift: float = lerp(.105, .05, smoothstep(.4, 2.6, gap))
+			if gap < 1.2:
+				col = tar.lerp(slush, sn * .5)
+			lot_st.set_color(col)
+			lot_st.add_vertex(Vector3(p.x, hgt(p.x, p.y) + lift, p.y))
+			paved[Vector2i(int(floor(p.x / 2.0)), int(floor(p.y / 2.0)))] = true
 			if i % 3 == 0 and j % 3 == 0:
 				_keep_clear(p.x, p.y, 3.0)
 	var b0: int = lot_st.get_meta("n", 0)
@@ -866,6 +885,11 @@ func _downtown() -> void:
 	_kwik()
 	# paved lots that run out to the road
 	_lot(Vector2(float(mk.leones[0]) - 1.5, float(mk.leones[1]) + 1.0), PI / 2, 32.0, true)
+	var lcol := ["#6b1f24", "#2c3a4c", "#3d4a3a", "#8a8474", "#1c1c1f"]
+	var ln := 0
+	for dz: float in [5.2, 8.0, 13.6, -6.0, -11.6]:
+		M.parked.append([float(mk.leones[0]) + 1.2, float(mk.leones[1]) + dz, PI if ln % 2 == 0 else 0.0, lcol[ln]])
+		ln += 1
 	_lot(Vector2(float(mk.fire[0]) + 7.5, float(mk.fire[1])), PI / 2, 20.0, false)
 	_lot(Vector2(float(mk.kwik.x), float(mk.kwik.z) + 4.3), 0.0, 30.0, false, 40.0)
 	_lot(Vector2(float(mk.kwik.x) + 7.6, float(mk.kwik.z)), PI / 2, 14.0, false, 40.0)
@@ -1647,11 +1671,12 @@ func _road_gap(x: float, z: float, skip := -1) -> float:
 	# metres from the edge of the nearest road (negative: on it)
 	if rcell.is_empty():
 		for r in M.roads:
-			for p in r.P:
+			for pi in r.P.size():
+				var p: Array = r.P[pi]
 				var key := Vector2i(int(floor(float(p[0]) / 8.0)), int(floor(float(p[1]) / 8.0)))
 				if not rcell.has(key):
 					rcell[key] = []
-				rcell[key].append([float(p[0]), float(p[1]), float(r.w) / 2, int(r.i)])
+				rcell[key].append([float(p[0]), float(p[1]), float(r.w) / 2, int(r.i), r.P, pi])
 	var best := 99.0
 	var cx := int(floor(x / 8.0)); var cz := int(floor(z / 8.0))
 	for a in range(-2, 3):
@@ -1659,7 +1684,11 @@ func _road_gap(x: float, z: float, skip := -1) -> float:
 			for q in rcell.get(Vector2i(cx + a, cz + b), []):
 				if q[3] == skip:
 					continue
-				best = min(best, Vector2(x - q[0], z - q[1]).length() - q[2])
+				var d0: float = Vector2(x - q[0], z - q[1]).length()
+				if d0 - q[2] < best + 5.0 and int(q[5]) + 1 < q[4].size():
+					var nx2: Array = q[4][int(q[5]) + 1]
+					d0 = min(d0, float(_near_seg(Vector2(x, z), Vector2(q[0], q[1]), Vector2(nx2[0], nx2[1]))[0]))
+				best = min(best, d0 - q[2])
 	return best
 
 func _glowput(col: Color, size: Vector3, pos: Vector3, ry := 0.0) -> void:
@@ -2057,7 +2086,7 @@ func _yards() -> void:
 			var dir := (Vector2(MP[i + 1][0], MP[i + 1][1]) - Vector2(MP[i - 1][0], MP[i - 1][1])).normalized()
 			var s := Vector2(-dir.y, dir.x) * e
 			var a := p + s * (mw + 2.7); var b := p + s * (mw + 4.5)
-			if _road_gap(b.x, b.y, 1) < 2.0 or _road_gap(a.x, a.y, 1) < 2.0:
+			if _road_gap(b.x, b.y, 1) < 2.0 or _road_gap(a.x, a.y, 1) < 2.0 or _paved(a.x, a.y) or _paved(b.x, b.y):
 				first = true
 				continue
 			walk.set_normal(Vector3.UP); walk.add_vertex(_g(a.x, a.y, .05))
@@ -2087,7 +2116,7 @@ func _yards() -> void:
 			var dir := (Vector2(MP[i + 1][0], MP[i + 1][1]) - Vector2(MP[i - 1][0], MP[i - 1][1])).normalized()
 			var s := Vector2(-dir.y, dir.x) * e
 			var k := p + s * (mw + 2.62)
-			if _road_gap(k.x, k.y, 1) < 2.5 or _road_gap(k.x + s.x * 2, k.y + s.y * 2, 1) < 2.5:
+			if _road_gap(k.x, k.y, 1) < 2.5 or _road_gap(k.x + s.x * 2, k.y + s.y * 2, 1) < 2.5 or _paved(k.x, k.y) or _paved(k.x + s.x * 1.5, k.y + s.y * 1.5):
 				have = false
 				continue
 			if have:
@@ -2197,7 +2226,9 @@ func _cars() -> void:
 		holder.remove_child(n)
 		turn.add_child(n)
 		turn.rotation.y = k[2]
-		holder.add_child(turn)
+		var vis := Node3D.new()      # everything you see; it leans with the ground, the body that collides stays level
+		holder.add_child(vis)
+		vis.add_child(turn)
 		var x := float(c[0]); var z := float(c[1])
 		holder.position = Vector3(x, hgt(x, z) + .05, z)
 		holder.rotation.y = float(c[2])
@@ -2234,8 +2265,36 @@ func _cars() -> void:
 			hl.light_color = Color(1, .93, .75)
 			lamps.add_child(hl)
 		lamps.visible = false
-		holder.add_child(lamps)
-		cars.append({"body": holder, "speed": 0.0, "lamps": lamps, "len": k[1]})
+		vis.add_child(lamps)
+		# the driver's door: its panels hang on a hinge at the front edge
+		var inv := holder.global_transform.affine_inverse()
+		var db := AABB(); var dfirst := true
+		var dparts: Array = []
+		for m: MeshInstance3D in ms:
+			var nm := String(m.name).to_lower()
+			if nm.contains("door") and nm.contains("_fl") and not nm.contains("trunk"):
+				var b2: AABB = inv * m.global_transform * m.get_aabb()
+				db = b2 if dfirst else db.merge(b2)
+				dfirst = false
+				dparts.append(m)
+		var side := -1.0
+		var hinge: Node3D = null
+		var dc := Vector3(.2, .7, -.8)
+		if not dparts.is_empty():
+			dc = db.get_center()
+			side = 1.0 if dc.z > 0 else -1.0
+			hinge = Node3D.new()
+			vis.add_child(hinge)
+			hinge.position = Vector3(db.end.x, db.position.y, dc.z)
+			for m: MeshInstance3D in dparts:
+				var gt := m.global_transform
+				m.get_parent().remove_child(m)
+				hinge.add_child(m)
+				m.global_transform = gt
+		var car := {"body": holder, "speed": 0.0, "lamps": lamps, "len": k[1], "vis": vis, "hinge": hinge, "side": side, "open": 0.0, "steer": 0.0,
+			"dpt": Vector3(dc.x - .25, 0, dc.z + side * 1.0), "seat": Vector3(dc.x - .3, -.1, dc.z - side * .42)}
+		_lean(car, 1.0)
+		cars.append(car)
 
 var cars: Array = []
 var drv: Dictionary = {}   # the car you are driving, or empty
@@ -2246,26 +2305,94 @@ func _near_car() -> Dictionary:
 			return c
 	return {}
 
+# where the driver's door of a car is, out in the world
+func _door_at(c: Dictionary) -> Vector3:
+	return c.body.global_transform * (c.dpt as Vector3)
+
+# set the car on the slope it stands on
+func _lean(c: Dictionary, k: float, roll := 0.0) -> void:
+	var b: Node3D = c.body
+	var f := b.global_transform.basis.x; var r := b.global_transform.basis.z
+	var p := b.global_position
+	var L: float = float(c.len) * .35
+	var pitch_a := atan2(hgt(p.x + f.x * L, p.z + f.z * L) - hgt(p.x - f.x * L, p.z - f.z * L), L * 2)
+	var roll_a := -atan2(hgt(p.x + r.x * .8, p.z + r.z * .8) - hgt(p.x - r.x * .8, p.z - r.z * .8), 1.6)
+	var v: Node3D = c.vis
+	v.rotation.z = lerp_angle(v.rotation.z, clamp(pitch_a, -.35, .35), k)
+	v.rotation.x = lerp_angle(v.rotation.x, clamp(roll_a, -.3, .3) + roll, k)
+
+# getting in and out takes a moment: the door opens, you climb in, it shuts
+var board: Dictionary = {}
+var driver: Node3D
+func _board_start(c: Dictionary, out: bool) -> void:
+	board = {"c": c, "t": 0.0, "out": out, "from": player.position}
+	prompt.text = ""
+	if out:
+		c.speed = 0.0
+
+func _boarding(dt: float) -> void:
+	var c: Dictionary = board.c
+	board.t += dt
+	var t: float = board.t
+	var want := 1.0 if t < .85 else 0.0
+	c.open = move_toward(c.open, want, dt * 3.0)
+	if c.hinge:
+		(c.hinge as Node3D).rotation.y = float(c.side) * 1.15 * smoothstep(0.0, 1.0, c.open)
+	var door := _door_at(c)
+	if not board.out:
+		if t > .35 and t < .85:
+			# step in
+			var seat: Vector3 = c.body.global_transform * (c.seat as Vector3)
+			player.position = (board.from as Vector3).lerp(Vector3(seat.x, player.position.y, seat.z), smoothstep(.35, .85, t))
+			player.get_child(0).disabled = true
+		if t >= .85 and drv.is_empty():
+			_get_in(c)
+	else:
+		if t >= .4 and not player.visible:
+			_step_out(c, door)
+	pivot.position = pivot.position.lerp((c.body.position if not board.out or t < .4 else player.position) + Vector3(0, 1.7, 0), dt * 6)
+	if t > 1.25:
+		c.open = 0.0
+		if c.hinge:
+			(c.hinge as Node3D).rotation.y = 0.0
+		board = {}
+
+func _step_out(c: Dictionary, door: Vector3) -> void:
+	player.position = Vector3(door.x, hgt(door.x, door.z) + .5, door.z)
+	player.velocity = Vector3.ZERO
+	player.visible = true
+	player.get_child(0).disabled = false
+	if driver:
+		driver.visible = false
+	c.lamps.visible = false
+	arm.spring_length = 3.3
+	drv = {}
+	speech.text = ""
+
 func _get_in(c: Dictionary) -> void:
 	drv = c
 	c.lamps.visible = true
 	player.visible = false
 	player.get_child(0).disabled = true
+	# you, sat behind the wheel
+	if driver == null:
+		driver = _person(Color.WHITE)
+		driver.get_meta("ap").play("m/sit")
+	if driver.get_parent():
+		driver.get_parent().remove_child(driver)
+	(c.vis as Node3D).add_child(driver)
+	driver.position = c.seat
+	driver.rotation.y = PI / 2
+	driver.visible = true
 	arm.spring_length = 6.5
 	arm.add_excluded_object(c.body.get_rid())
 	speech.text = "W S  gas, brake     A D  steer     Space  handbrake     E  get out"
 
 func _get_out() -> void:
-	var b: CharacterBody3D = drv.body
-	var side := b.global_transform.basis.z * 1.9
-	player.position = b.position + side + Vector3(0, .4, 0)
-	player.visible = true
-	player.get_child(0).disabled = false
-	drv.speed = 0.0
-	drv.lamps.visible = false
-	arm.spring_length = 3.3
-	drv = {}
-	speech.text = ""
+	if absf(drv.speed) > 2.0:
+		speech.text = "Stop the car first."
+		return
+	_board_start(drv, true)
 
 func _drive(dt: float) -> void:
 	var b: CharacterBody3D = drv.body
@@ -2278,7 +2405,14 @@ func _drive(dt: float) -> void:
 		sp += gas * (5.5 if gas > 0 else 3.5) * dt
 	sp = move_toward(sp, 0, (9.0 if Input.is_physical_key_pressed(KEY_SPACE) else .6 + absf(sp) * .05) * dt)
 	sp = clamp(sp, -6.0, 21.0)
-	b.rotation.y += steer * clamp(sp / 5.0, -1.0, 1.0) * 1.25 * dt
+	# the wheel turns over a moment, and bites less the faster you go
+	drv.steer = move_toward(float(drv.steer), steer, dt * (3.0 if steer != 0 else 5.0))
+	b.rotation.y += float(drv.steer) * clamp(sp / 5.0, -1.0, 1.0) * (1.45 / (1.0 + absf(sp) * .04)) * dt
+	# deep snow off the road drags at the car
+	if _road_gap(b.position.x, b.position.z) > 1.0 and not _paved(b.position.x, b.position.z) and absf(sp) > 9.0:
+		sp = move_toward(sp, 9.0 * signf(sp), 9.0 * dt)
+	_lean(drv, dt * 6.0, -float(drv.steer) * clamp(sp / 20.0, -1.0, 1.0) * .05)   # with a little body roll in the turns
+
 	var fwd := b.global_transform.basis.x
 	b.velocity = fwd * sp + Vector3(0, b.velocity.y - 14 * dt, 0)
 	b.move_and_slide()
@@ -2462,6 +2596,7 @@ func _street_lights() -> void:
 	print("street lights ", lit)
 
 # ---------- sky, weather ----------
+const DUSK := Color(.2, .235, .32)   # late afternoon in December, the light going blue
 var env: Environment
 var sun: DirectionalLight3D
 var grain_mat: ShaderMaterial
@@ -2475,13 +2610,13 @@ func _process(dt: float) -> void:
 	var roofed := from.y < -40.0 or not get_world_3d().direct_space_state.intersect_ray(q).is_empty()
 	indoor = move_toward(indoor, 1.0 if roofed else 0.0, dt * (30.0 if shooting else 1.6))
 	var k := indoor
-	env.fog_density = lerp(.034, .006, k)
-	env.ambient_light_energy = lerp(.85, .32, k)
-	env.ambient_light_color = Color(.72, .73, .76).lerp(Color(.62, .5, .42), k)
-	env.adjustment_saturation = lerp(.5, 1.0, k)
+	env.fog_density = lerp(.03, .006, k)
+	env.ambient_light_energy = lerp(.5, .32, k)
+	env.ambient_light_color = Color(.46, .54, .74).lerp(Color(.62, .5, .42), k)
+	env.adjustment_saturation = lerp(.78, 1.0, k)
 	env.adjustment_contrast = lerp(1.08, 1.16, k)
 	env.glow_intensity = lerp(.25, .5, k)
-	sun.light_energy = lerp(.4, .12, k)
+	sun.light_energy = lerp(.16, .05, k)
 	if grain_mat:
 		grain_mat.set_shader_parameter("amt", lerp(1.0, .45, k))
 	if flakes:
@@ -2490,10 +2625,10 @@ func _process(dt: float) -> void:
 func _sky() -> void:
 	var en := Environment.new()
 	en.background_mode = Environment.BG_COLOR
-	en.background_color = Color(.56, .57, .58)
+	en.background_color = DUSK
 	en.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
-	en.ambient_light_color = Color(.72, .73, .76)
-	en.ambient_light_energy = .85
+	en.ambient_light_color = Color(.46, .54, .74)
+	en.ambient_light_energy = .5
 	en.tonemap_mode = Environment.TONE_MAPPER_FILMIC
 	en.tonemap_exposure = .9
 	en.glow_enabled = true
@@ -2501,10 +2636,10 @@ func _sky() -> void:
 	en.glow_bloom = .08
 	en.fog_enabled = true
 	# thick snow fog: you see about a block, the rest of town is out there somewhere
-	en.fog_light_color = Color(.56, .57, .58)
-	en.fog_density = .034
+	en.fog_light_color = DUSK
+	en.fog_density = .03
 	en.adjustment_enabled = true
-	en.adjustment_saturation = .5
+	en.adjustment_saturation = .78
 	en.adjustment_contrast = 1.08
 	env = en
 	var we := WorldEnvironment.new()
@@ -2512,8 +2647,8 @@ func _sky() -> void:
 	add_child(we)
 	var moon := DirectionalLight3D.new()
 	moon.rotation_degrees = Vector3(-38, 140, 0)
-	moon.light_color = Color(.9, .9, .92)   # a white sun somewhere behind the overcast
-	moon.light_energy = .4
+	moon.light_color = Color(.55, .65, .9)   # the last blue light behind the overcast
+	moon.light_energy = .16
 	moon.shadow_opacity = .45
 	moon.shadow_blur = 2.5
 	moon.shadow_enabled = true
@@ -2703,7 +2838,7 @@ func _people() -> void:
 			var d := (Vector2(P[i + 1][0], P[i + 1][1]) - Vector2(P[i - 1][0], P[i - 1][1])).normalized()
 			pts.append(Vector2(P[i][0], P[i][1]) + Vector2(-d.y, d.x) * spec[1])
 		var lines := [SAY[(k * 5) % SAY.size()], SAY[(k * 5 + 3) % SAY.size()], SAY[(k * 5 + 7) % SAY.size()]]
-		var f := _npc(["Man from the mill", "Neighbor", "Plow driver", "Stranger", "Man walking", "Churchgoer", "Night-shift man", "Mill hand", "Teacher", "Ice fisherman", "Selectman", "Paper boy's father"][k], pts[0].x, pts[0].y, 0, coats[k], lines)
+		var f := _npc(["Man from the mill", "Neighbor", "Plow driver", "Stranger", "Man walking", "Churchgoer", "Night-shift man", "Mill hand", "Teacher", "Ice fisherman", "Selectman", "Paper boy's father"][k], pts[0].x, pts[0].y, 0, coats[k] if k % 6 == 0 else Color(.86, .84, .82), lines, ["m07", "m05", "f04", "m03", "f07", "f09"][k % 6])
 		walkers.append({"f": f, "pts": pts, "at": float(k % 3) * 6.0, "dir": 1.0 if k % 2 == 0 else -1.0, "wait": 0.0, "sp": 1.05 + .12 * (k % 4), "next": 14.0 + k * 3.0})
 		k += 1
 
@@ -3394,12 +3529,33 @@ func _fighttest(dir: String) -> void:
 	await RenderingServer.frame_post_draw
 	get_viewport().get_texture().get_image().save_jpg(dir + "/torch.jpg", .88)
 	var p0: Vector3 = c.body.position
-	_get_in(c)
+	var dp := _door_at(c)
+	player.position = Vector3(dp.x, hgt(dp.x, dp.z) + .4, dp.z)
+	var side_dir: Vector3 = (dp - c.body.position).normalized()
+	yaw = atan2(side_dir.x, side_dir.z) + .9
+	pitch = -.25
+	await _wait(.4)
+	_board_start(c, false)
+	await _wait(.5)
+	await RenderingServer.frame_post_draw
+	get_viewport().get_texture().get_image().save_jpg(dir + "/door_open.jpg", .88)
+	await _wait(1.0)
+	print("BOARD in: driving ", not drv.is_empty(), " boarding done ", board.is_empty(), " hinge ", c.hinge != null)
+	await RenderingServer.frame_post_draw
+	get_viewport().get_texture().get_image().save_jpg(dir + "/seated.jpg", .88)
 	Input.action_press("ui_up")
 	c.speed = 9.0
 	await _wait(1.6)
 	await RenderingServer.frame_post_draw
 	get_viewport().get_texture().get_image().save_jpg(dir + "/drive.jpg", .88)
+	var moved: Vector3 = c.body.position - p0
+	c.speed = 0.0
+	_get_out()
+	await _wait(1.5)
+	print("BOARD out: on foot ", drv.is_empty(), " visible ", player.visible, " from car ", player.position.distance_to(c.body.position))
+	await RenderingServer.frame_post_draw
+	get_viewport().get_texture().get_image().save_jpg(dir + "/got_out.jpg", .88)
+	c.body.position = p0 + moved
 	print("DRIVE moved ", c.body.position - p0, " speed ", c.speed, " walkers ", walkers.size(), " w0 ", walkers[0].f[0].position)
 	print("FIGHT hp ", hp, " foe ", foes[0].hp, " ", foes[1].hp, " turn ", turn, " busy ", busy)
 	get_tree().quit()
@@ -3417,7 +3573,7 @@ func _talk() -> void:
 			if Vector2(doors[i][0].x - player.position.x, doors[i][0].z - player.position.z).length() < 1.7 and absf(doors[i][0].y - player.position.y) < 3:
 				dr = i
 		var pet: bool = dog != null and dog.visible and dog.position.distance_to(player.position) < 1.5 and pk.is_empty() and c.is_empty() and dr < 0
-		prompt.text = "E   Pet Kaia" if pet else "E   Take the " + pk.name if not pk.is_empty() else ("E   Get in" if not c.is_empty() else (("E   " + String(doors[dr][4]) if doors[dr].size() > 2 else "E   Try the door") if dr >= 0 else ""))
+		prompt.text = "E   Pet Kaia" if pet else "E   Take the " + pk.name if not pk.is_empty() else (("E   Open the door" if _door_at(c).distance_to(player.position) < 1.5 else "The driver's door is on the other side") if not c.is_empty() else (("E   " + String(doors[dr][4]) if doors[dr].size() > 2 else "E   Try the door") if dr >= 0 else ""))
 		if _e_down():
 			if not pk.is_empty():
 				pk.take.call()
@@ -3425,7 +3581,8 @@ func _talk() -> void:
 				pk.node.queue_free()
 				pickups.erase(pk)
 			elif not c.is_empty():
-				_get_in(c)
+				if _door_at(c).distance_to(player.position) < 1.5:
+					_board_start(c, false)
 			elif dr >= 0 and doors[dr].size() > 2:
 				player.position = doors[dr][2]
 				player.velocity = Vector3.ZERO
@@ -3563,6 +3720,11 @@ func _physics_process(dt: float) -> void:
 		blink_mat.emission_energy_multiplier = 4.0 if on else .15
 		blink_light.light_energy = 2.2 if on else 0.0
 	_walkers(dt)
+	if not board.is_empty():
+		_boarding(dt)
+		if not drv.is_empty():
+			_drive(dt)
+		return
 	if not drv.is_empty():
 		_drive(dt)
 		if _e_down():
@@ -3662,6 +3824,8 @@ func _shoot(dir: String) -> void:
 		["new_cabin", Vector3(-677.0, 3.0, 725.2), Vector3(-662.0, 2.5, 718.2)],
 		["new_cottage", Vector3(-679.4, 3.0, 664.6), Vector3(-694.4, 2.5, 671.6)],
 		["new_oldwood", Vector3(-144.2, 3.0, 406.4), Vector3(-129.2, 2.5, 399.4)],
+		["lot", Vector3(lx + 15, 6.5, lz + 20), Vector3(lx + 3, .3, lz + 4)],
+		["lot2", Vector3(lx + 19, 1.7, lz - 14), Vector3(lx + 2, .6, lz + 2)],
 		["start", Vector3(lx - 7.6, 1.75, lz + 2.4), Vector3(lx - 11.6, 1.0, lz - .6)],
 		["booth", Vector3(lx - 6.2, 1.5, lz - 1.2), Vector3(lx - 3.3, .9, lz - 4.4)],
 		["in1", Vector3(lx - 8, 1.6, lz - .6), Vector3(lx - 15, 1.1, lz - 6)],

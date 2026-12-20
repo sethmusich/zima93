@@ -852,7 +852,7 @@ func _downtown() -> void:
 	var mk: Dictionary = M.marks
 	var E := -PI / 2   # faces west, toward the road, for buildings on the east side
 	var W := PI / 2
-	_building("amer", mk.police[0], mk.police[1], W, 6.5, ["MONMOUTH POLICE", "Ring the bell after dark. Wait on the step.", 0, "Locked. Inside, a radio reads out plate numbers to an empty room."])
+	_police()
 	_building("brick", mk.store[0], mk.store[1], E, 8.5, ["Monmouth General Store", "Dry goods · Bait · Shells · Since 1848", 1, "Closed. The sign says BACK IN 5 MINUTES. The ink has faded."])
 	_building("blue", mk.bakery[0], mk.bakery[1], E, 7.0, ["Apple Valley Bakery", "Bread at six. Gone by seven.", 2, "Locked. The ovens are on. You can smell bread that nobody is baking."])
 	_building("brick", mk.townoff[0], mk.townoff[1], E, 7.5, ["TOWN OF MONMOUTH", "Incorporated 1792 · Town Office", 3, "Locked. A notice on the glass: TOWN MEETING POSTPONED UNTIL WE ARE ALL HERE."])
@@ -923,6 +923,65 @@ func _kwik() -> void:
 	_lamp(root.position + Vector3(.6, 3.0, 6.0), Color(1, .84, .6), 1.8, 13.0, true)
 	_lamp(root.position + Vector3(6.6, 5.2, 8.5), Color(1, .9, .8), 1.0, 9.0, false)
 	doors.append([root.position + Vector3(.6, 0, 4.6), "The bell over the door rings. Nobody at the register. The coffee pot is full and still hot."])
+
+# ---------- the police station, from Seth's photo: a white clapboard building, gable ends, two garage doors ----------
+func _police() -> void:
+	var at: Array = M.marks.police
+	var cx := float(at[0]) - 1.0; var cz := float(at[1])
+	var root := Node3D.new()
+	root.position = Vector3(cx, hgt(cx, cz) - .03, cz)
+	root.rotation.y = PI / 2      # the long side with the doors faces Main Street, to the east
+	add_child(root)
+	_keep_clear(cx, cz, 10.0)
+	var white := Color(.84, .85, .84); var trim := Color(.93, .94, .94); var blue := Color(.1, .2, .5)
+	_box(root, Vector3(14, 3.3, 8), Vector3(0, 1.65, 0), white)
+	_box(root, Vector3(14.1, .35, 8.1), Vector3(0, .17, 0), Color(.5, .5, .5))             # concrete footing
+	for i in 7:
+		_box(root, Vector3(14.03, .025, 8.03), Vector3(0, .6 + i * .42, 0), Color(.7, .71, .71))   # clapboard lines
+	var turn := Node3D.new()
+	turn.rotation.y = PI / 2
+	root.add_child(turn)
+	_gable(turn, 8.04, 14.94, 2.2, Vector3(0, 3.3, 0), white)
+	_gable(turn, 8.9, 14.9, 2.45, Vector3(0, 3.24, 0), Color(.34, .35, .38))               # grey shingles
+	_box(root, Vector3(14.9, .1, 1.2), Vector3(0, 5.62, 0), Color(.86, .89, .95))          # snow along the ridge
+	# the man door, a light over it, a step
+	_box(root, Vector3(1.25, 2.3, .1), Vector3(-4.6, 1.3, 4.0), trim)
+	_box(root, Vector3(1.0, 2.1, .1), Vector3(-4.6, 1.22, 4.03), Color(.2, .24, .3))
+	_box(root, Vector3(.5, .6, .1), Vector3(-4.6, 1.75, 4.05), Color(.95, .85, .6), 1.0)
+	_box(root, Vector3(.3, .16, .25), Vector3(-4.6, 2.7, 4.1), Color(1, .92, .7), 3.0)
+	_box(root, Vector3(1.8, .16, 1.0), Vector3(-4.6, .1, 4.5), Color(.55, .55, .55))
+	_box(root, Vector3(1.5, .5, .06), Vector3(-2.9, 2.0, 4.03), blue)
+	_text(root, "POLICE", Vector3(-2.9, 2.0, 4.08), 64, Color(.95, .95, .95), ["Helvetica", "Arial"])
+	_box(root, Vector3(1.1, 1.1, .08), Vector3(-6.2, 1.8, 4.0), Color(.95, .85, .6), .9)   # office window, lit
+	_box(root, Vector3(1.3, .1, .16), Vector3(-6.2, 1.2, 4.03), trim)
+	# two garage doors
+	for gx: float in [.3, 4.2]:
+		_box(root, Vector3(3.5, 2.85, .08), Vector3(gx, 1.42, 4.0), trim)
+		_box(root, Vector3(3.2, 2.7, .08), Vector3(gx, 1.35, 4.03), Color(.88, .89, .89))
+		for pl in 4:
+			_box(root, Vector3(3.2, .03, .09), Vector3(gx, .55 + pl * .62, 4.04), Color(.62, .63, .64))
+		for wn in 4:
+			_box(root, Vector3(.55, .32, .09), Vector3(gx - 1.14 + wn * .76, 2.1, 4.045), Color(.2, .24, .3))
+	# blue lettering on both gable ends
+	for e: float in [-1.0, 1.0]:
+		var t := _text(root, "MONMOUTH\nPOLICE", Vector3(7.52 * e, 3.75, 0), 88, blue, ["Helvetica", "Arial"])
+		t.rotation.y = PI / 2 * e
+		t.line_spacing = -8
+		_box(root, Vector3(.08, 1.1, 1.0), Vector3(7.0 * e, 1.8, -1.5), Color(.2, .24, .3))
+	# a bush by the door and the cruiser out front
+	extra_trees.append([cx + 4.9, cz + 6.6, 1, 1.4])
+	M.parked.append([cx + 9.2, cz - 2.2, -1.571, "#101012", 5])
+	var body := StaticBody3D.new()
+	var cs := CollisionShape3D.new()
+	var bs := BoxShape3D.new()
+	bs.size = Vector3(14, 5, 8)
+	cs.shape = bs
+	cs.position = Vector3(0, 2.5, 0)
+	body.add_child(cs)
+	root.add_child(body)
+	_lamp(root.position + Vector3(5.2, 2.7, 4.6), Color(1, .86, .62), 1.5, 11.0, true)
+	doors.append([root.position + Vector3(4.7, .05, 4.6), "Locked. Inside, a radio reads out plate numbers to an empty room."])
+	_lot(Vector2(cx + 4.3, cz), PI / 2, 20.0, false)
 
 # ---------- Cumston Hall, from Seth's photo ----------
 func _gable(root: Node3D, w: float, d: float, rise: float, pos: Vector3, col: Color) -> void:
@@ -2108,13 +2167,15 @@ func _yards() -> void:
 	print("yard pieces ", total, " in ", bat.size(), " batches, driveway cars ", drivecars)
 
 # ---------- parked cars ----------
-const CAR := [["fh80", 5.0, PI, "Bodycolor"], ["light", 5.2, PI, "krmlghtbdy85_body"], ["shvan", 5.3, PI, "Body"], ["fhsw", 5.1, PI, "Body"], ["nego", 5.5, 0.0, "bodycolour"]]
+const CAR := [["fh80", 5.0, PI, "Bodycolor"], ["light", 5.2, PI, "krmlghtbdy85_body"], ["shvan", 5.3, PI, "Body"], ["fhsw", 5.1, PI, "Body"], ["nego", 5.5, 0.0, "bodycolour"], ["fhcop", 5.1, PI, ""]]
 var paints := {}
 
 func _cars() -> void:
 	var i := 0
 	for c in M.parked:
 		var k: Array = CAR[(i * 3 + 1) % 5]
+		if c.size() > 4:
+			k = CAR[int(c[4])]     # a particular car, such as the cruiser
 		i += 1
 		var n: Node3D = load("res://assets/cars/%s.glb" % k[0]).instantiate()
 		var holder := CharacterBody3D.new()
@@ -3528,6 +3589,8 @@ func _shoot(dir: String) -> void:
 		["road_s", Vector3(lx + 13, 2.2, lz + 40), Vector3(lx + 6, 0, lz + 110)],
 		["road_side", Vector3(-700, 2.2, 232), Vector3(-670, 0, 300)],
 		["you", Vector3(lx + 20.5, 1.5, lz + 8.5), Vector3(lx + 17, 1.1, lz + 6)],
+		["police", Vector3(float(M.marks.police[0]) + 17, 2.0, float(M.marks.police[1]) + 15), Vector3(float(M.marks.police[0]), 2.4, float(M.marks.police[1]) - 1)],
+		["police2", Vector3(float(M.marks.police[0]) + 19, 2.0, float(M.marks.police[1]) - 9), Vector3(float(M.marks.police[0]), 2.0, float(M.marks.police[1]))],
 		["chief", Vector3(lx + 17, 1.6, lz - 24), Vector3(float(M.marks.police[0]) + 10.5, 1.2, float(M.marks.police[1]) + 2)],
 		["door_out", Vector3(lx + 1.5, 1.5, lz + 1.5), Vector3(lx - 5, 1.0, lz - .6)],
 		["door_side", Vector3(lx - 2.5, 1.2, lz - 5.5), Vector3(lx - 3.2, .6, lz - .6)],

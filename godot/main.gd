@@ -26,6 +26,9 @@ const HOUSE := {
 	"blue": ["blue", 8.6, 0.0, ""],
 	"amer": ["amer", 7.6, -PI / 2, ""],
 	"brick": ["brick", 9.5, -PI / 2, ""],
+	"cabin": ["cabin", 8.2, -PI / 2, ""],
+	"cottage": ["cottage", 5.6, 0.0, ""],
+	"oldwood": ["oldwood", 6.2, 0.0, ""],
 }
 var packed := {}
 
@@ -449,7 +452,7 @@ const EMPTY := ["Locked. No tracks on the steps but yours.", "Dark. The mailbox 
 
 func _houses() -> void:
 	var pickA := ["farm", "subu", "blue", "amer"]
-	var pickB := ["amer", "blue", "ranch", "farm"]
+	var pickB := ["amer", "blue", "ranch", "farm", "cabin", "cottage", "cabin"]
 	var i := 0
 	for h in M.houses:
 		var k := String(h[0])
@@ -457,10 +460,10 @@ func _houses() -> void:
 		var kind := k
 		match k:
 			"trailer": kind = "mobile"
-			"ranchp": kind = "ranch"
+			"ranchp": kind = "ranch" if i % 2 == 0 else "cottage"
 			"two": kind = pickA[i % 4]
-			"cape": kind = pickB[(i * 7 + 3) % 4]
-			"wreck": kind = "obarn"
+			"cape": kind = pickB[(i * 5 + 3) % 7]
+			"wreck": kind = "obarn" if i % 2 == 0 else "oldwood"
 		i += 1
 		var n := _fit(kind)
 		n.position = Vector3(x, hgt(x, z) - .02, z)
@@ -3591,6 +3594,9 @@ func _shoot(dir: String) -> void:
 		["you", Vector3(lx + 20.5, 1.5, lz + 8.5), Vector3(lx + 17, 1.1, lz + 6)],
 		["police", Vector3(float(M.marks.police[0]) + 17, 2.0, float(M.marks.police[1]) + 15), Vector3(float(M.marks.police[0]), 2.4, float(M.marks.police[1]) - 1)],
 		["police2", Vector3(float(M.marks.police[0]) + 19, 2.0, float(M.marks.police[1]) - 9), Vector3(float(M.marks.police[0]), 2.0, float(M.marks.police[1]))],
+		["new_cabin", Vector3(-677.0, 3.0, 725.2), Vector3(-662.0, 2.5, 718.2)],
+		["new_cottage", Vector3(-679.4, 3.0, 664.6), Vector3(-694.4, 2.5, 671.6)],
+		["new_oldwood", Vector3(-144.2, 3.0, 406.4), Vector3(-129.2, 2.5, 399.4)],
 		["chief", Vector3(lx + 17, 1.6, lz - 24), Vector3(float(M.marks.police[0]) + 10.5, 1.2, float(M.marks.police[1]) + 2)],
 		["door_out", Vector3(lx + 1.5, 1.5, lz + 1.5), Vector3(lx - 5, 1.0, lz - .6)],
 		["door_side", Vector3(lx - 2.5, 1.2, lz - 5.5), Vector3(lx - 3.2, .6, lz - .6)],

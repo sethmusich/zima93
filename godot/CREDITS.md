@@ -11,6 +11,9 @@ Models are used under [Creative Commons Attribution 4.0](https://creativecommons
 | Trailer | [Hopper's Mobile Home](https://sketchfab.com/3d-models/f7423e66e638457fb2d2ad54b8ee89a4) | Sea Land Air |
 | Blue house | [Countryside Home in USA](https://sketchfab.com/3d-models/6b456f3c136a462ba1b4147dde93df2a) | deerdesign.vn |
 | Grey house | [American style house](https://sketchfab.com/3d-models/fb722ab0446d45a8829d55f436e3c2ba) | Kishikov |
+| Small clapboard house | [Simple House](https://sketchfab.com/3d-models/b480ce383ac4425a9bf3694842d3937e) | Glowbox 3D |
+| Single-storey house | [GameReady Cottage FREE](https://sketchfab.com/3d-models/9203e8f4b67b4d9e8b32c10b2d5e6a57) | Gerhald |
+| Derelict shack | [Old House wooden](https://sketchfab.com/3d-models/9e85d8f480a542d79ca42444e93e13fa) | wagnerlima07 |
 | Old barn | [American Old Barn](https://sketchfab.com/3d-models/1d0b768a8e2449de990b3f69f94c5db6) | andrewriddle |
 | Brick block (not placed yet) | [Low-poly Old American brick building with shop.](https://sketchfab.com/3d-models/3170993b67ee4e58b27d69d5877f71bd) | Orzechu |
 | Fire station | [Fire Station No. 1](https://sketchfab.com/3d-models/87edf04deb28434993274d9f05070865) | CommonSpence |

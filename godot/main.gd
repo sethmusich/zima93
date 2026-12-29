@@ -36,7 +36,7 @@ var packed := {}
 
 func _ready() -> void:
 	var a := OS.get_cmdline_user_args()
-	testing = a.size() > 0 and a[0] in ["top", "fight", "shot", "walk", "bench", "life"]
+	testing = a.size() > 0 and a[0] in ["top", "fight", "shot", "walk", "bench", "life", "porch"]
 	M = JSON.parse_string(FileAccess.get_file_as_string("res://data/map.json"))
 	nx = int(M.nx); nz = int(M.nz); G = float(M.G); x0 = float(M.bounds[0]); z0 = float(M.bounds[2])
 	_finer()
@@ -85,6 +85,8 @@ func _ready() -> void:
 		_walktest()
 	elif a.size() > 1 and a[0] == "life":
 		_lifetest(a[1])
+	elif a.size() > 0 and a[0] == "porch":
+		_porchtest()
 	elif a.size() > 0 and a[0] == "bench":
 		_bench()
 	else:
@@ -523,14 +525,7 @@ func _houses() -> void:
 		n.position = Vector3(x, hgt(x, z) - .02, z)
 		n.rotation.y = ry + float(n.get_meta("turn"))
 		var sz: Vector3 = n.get_meta("size")
-		var body := StaticBody3D.new()
-		var cs := CollisionShape3D.new()
-		var bs := BoxShape3D.new()
-		bs.size = Vector3(sz.x * .9, sz.y, sz.z * .9)
-		cs.shape = bs
-		cs.position.y = sz.y / 2
-		body.add_child(cs)
-		n.add_child(body)
+		_exact(n)       # collide with the model itself, so porches and steps can be walked on
 		var dp: float = (sz.z if absf(float(n.get_meta("turn"))) < .1 else sz.x) / 2 + .5
 		doors.append([n.position + Vector3(sin(ry), 0, cos(ry)) * dp, KNOCK[i % KNOCK.size()] if int(h[7]) == 1 else EMPTY[i % EMPTY.size()]])
 		if int(h[7]) == 1:
@@ -797,6 +792,20 @@ func _board(pos: Vector3, ry: float, title: String, sub: String, st: int) -> voi
 	_box(root, Vector3(wide + .8, tall, .08), Vector3.ZERO, S[0])
 	_box(root, Vector3(wide + .95, tall + .15, .05), Vector3(0, 0, -.03), edge)
 
+# solid exactly where the model is; every copy of a model shares one collision shape
+var shapes := {}
+func _exact(n: Node3D) -> void:
+	for m: MeshInstance3D in n.find_children("*", "MeshInstance3D", true, false):
+		if not m.visible or m.mesh == null:
+			continue
+		if not shapes.has(m.mesh):
+			shapes[m.mesh] = m.mesh.create_trimesh_shape()
+		var body := StaticBody3D.new()
+		var cs := CollisionShape3D.new()
+		cs.shape = shapes[m.mesh]
+		body.add_child(cs)
+		m.add_child(body)
+
 func _building(kind: String, x: float, z: float, ry: float, height: float, sign: Array, exact := false) -> void:
 	var n := _fit(kind)
 	var sz: Vector3 = n.get_meta("size")
@@ -812,9 +821,7 @@ func _building(kind: String, x: float, z: float, ry: float, height: float, sign:
 	n.rotation.y = ry + float(n.get_meta("turn"))
 	if exact:
 		# collide with the model itself, so its porch and steps can be walked on
-		for m: MeshInstance3D in n.find_children("*", "MeshInstance3D", true, false):
-			if m.visible:
-				m.create_trimesh_collision()
+		_exact(n)
 	else:
 		var body := StaticBody3D.new()
 		var cs := CollisionShape3D.new()
@@ -4590,6 +4597,56 @@ func _physics_process(dt: float) -> void:
 	flakes.global_position = player.global_position + Vector3(0, 11, 0)
 	flakes.visible = player.position.y > -40
 	_talk()
+
+# porch test: godot --path godot -- porch   (walks at the house from all round and reports how high it got)
+func _porchtest() -> void:
+	get_window().always_on_top = true
+	calm = 1e9
+	await _wait(1.0)
+	var hd: Array = M.marks.home.door
+	var c := Vector2(float(hd[0]) + 1.5, float(hd[1]))
+	# a height map round the door, read from 1.7 m up: . ground, 1-9 tenths of a metre, # a metre or more, blank nothing
+	var sp := get_world_3d().direct_space_state
+	for zi in range(-20, 21):
+		var row := ""
+		for xi in range(-16, 13):
+			var px := float(hd[0]) + xi * .5; var pz := float(hd[1]) + zi * .5
+			var g := hgt(px, pz)
+			var hit := sp.intersect_ray(PhysicsRayQueryParameters3D.create(Vector3(px, g + 1.7, pz), Vector3(px, g - 1, pz)))
+			var up: float = (hit.position.y - g) if not hit.is_empty() else -9.0
+			row += " " if up < -5 else ("." if up < .08 else ("#" if up >= .95 else str(int(up * 10))))
+		print("MAP z%+5.1f  %s" % [zi * .5, row])
+	for zz: float in [3.0, 3.5, 4.0]:
+		player.position = Vector3(float(hd[0]) - 3.0, hgt(float(hd[0]) - 3.0, float(hd[1]) + zz) + .3, float(hd[1]) + zz)
+		player.velocity = Vector3.ZERO
+		gait = Vector3.ZERO
+		await _wait(.4)
+		auto = Vector3(1, 0, 0)
+		var tt := 0.0
+		var best := 0.0
+		while tt < 6.0:
+			await get_tree().physics_frame
+			tt += 1.0 / 60
+			best = max(best, player.position.y - hgt(player.position.x, player.position.z))
+		auto = Vector3.ZERO
+		print("STEPS at z%+.1f: ended x%+.2f, height %.2f, highest %.2f" % [zz, player.position.x - float(hd[0]), player.position.y - hgt(player.position.x, player.position.z), best])
+	for k in 0:
+		var a := TAU * k / 16
+		var from := c + Vector2(cos(a), sin(a)) * 9.0
+		player.position = Vector3(from.x, hgt(from.x, from.y) + .4, from.y)
+		player.velocity = Vector3.ZERO
+		gait = Vector3.ZERO
+		await _wait(.4)
+		auto = Vector3(-cos(a), 0, -sin(a))
+		var top := 0.0
+		var t := 0.0
+		while t < 7.0:
+			await get_tree().physics_frame
+			t += 1.0 / 60
+			top = max(top, player.position.y - hgt(player.position.x, player.position.z))
+		auto = Vector3.ZERO
+		print("PORCH from %4d deg: stopped %.1f m from centre, climbed %.2f m" % [int(rad_to_deg(a)), Vector2(player.position.x - c.x, player.position.z - c.y).length(), top])
+	get_tree().quit()
 
 # walking test: godot --path godot -- walk   (walks across roads and lots and reports where it got stuck)
 var auto := Vector3.ZERO

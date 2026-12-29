@@ -51,12 +51,12 @@ func _ready() -> void:
 	_downtown()
 	_academy()
 	_cumston()
-	_lots_done()
 	_welcome(1, false)      # Main Street, coming up from the south
 	_welcome(0, false)      # Route 202 from the west
 	_welcome(0, true)       # Route 202 from the east
 	_insides()
 	_yards()
+	_lots_done()
 	_cars()
 	_load_anims()
 	_people()
@@ -69,7 +69,7 @@ func _ready() -> void:
 	await _clear_start()
 	_kaia()
 	_chunky(self)
-	get_viewport().mesh_lod_threshold = 14.0   # every model drops to its coarse, blocky version early
+	get_viewport().mesh_lod_threshold = 3.0    # models keep most of their detail; the big pixels do the old-console look
 	get_window().size_changed.connect(_fit_screen)
 	_fit_screen()
 	_life_start()
@@ -381,7 +381,7 @@ func _roads() -> void:
 	tar.albedo_texture = _road_tex()
 	tar.roughness = .82
 	var bank := StandardMaterial3D.new()
-	bank.albedo_color = Color(.66, .69, .75)
+	bank.vertex_color_use_as_albedo = true
 	bank.roughness = .95
 	for r in M.roads:
 		var P: Array = r.P
@@ -407,20 +407,23 @@ func _roads() -> void:
 				st.add_index(n - 2); st.add_index(n - 1); st.add_index(n)
 				st.add_index(n - 1); st.add_index(n + 1); st.add_index(n)
 			n += 2
-			# a flat skirt of slush from the edge of the tar down into the snow; nothing stands up
+			# a skirt from the edge of the tar out into the snow, in two bands, its colour running out to nothing
 			for e in [-1.0, 1.0]:
-				var a := Vector3(p.x + s.x * (w - .05) * e, y - .005, p.y + s.y * (w - .05) * e)
-				var c := Vector3(p.x + s.x * (w + 1.6) * e, hgt(p.x + s.x * (w + 1.6) * e, p.y + s.y * (w + 1.6) * e) + .03, p.y + s.y * (w + 1.6) * e)
-				sb.set_normal(Vector3.UP); sb.add_vertex(a)
-				sb.set_normal(Vector3.UP); sb.add_vertex(c)
+				var k0 := 0
+				for band: Array in [[-.05, -.005, Color(.66, .69, .75)], [1.0, 0.0, Color(.76, .79, .85)], [2.6, 0.0, Color(.84, .87, .93)]]:
+					var ex: float = p.x + s.x * (w + float(band[0])) * e; var ez: float = p.y + s.y * (w + float(band[0])) * e
+					sb.set_normal(Vector3.UP); sb.set_color(band[2])
+					sb.add_vertex(Vector3(ex, (y + float(band[1])) if k0 == 0 else hgt(ex, ez) + (.05 if k0 == 1 else .02), ez))
+					k0 += 1
 			if i > 0:
 				for e in 2:
-					var k := m + e * 2
-					if e == 0:
-						sb.add_index(k - 4); sb.add_index(k - 3); sb.add_index(k); sb.add_index(k - 3); sb.add_index(k + 1); sb.add_index(k)
-					else:
-						sb.add_index(k - 4); sb.add_index(k); sb.add_index(k - 3); sb.add_index(k - 3); sb.add_index(k); sb.add_index(k + 1)
-			m += 4
+					for qd in 2:
+						var k := m + e * 3 + qd
+						if e == 0:
+							sb.add_index(k - 6); sb.add_index(k - 5); sb.add_index(k); sb.add_index(k - 5); sb.add_index(k + 1); sb.add_index(k)
+						else:
+							sb.add_index(k - 6); sb.add_index(k); sb.add_index(k - 5); sb.add_index(k - 5); sb.add_index(k); sb.add_index(k + 1)
+			m += 6
 		var mi := MeshInstance3D.new()
 		mi.mesh = st.commit()
 		mi.material_override = tar
@@ -922,6 +925,40 @@ func _lot(at: Vector2, ry: float, wide: float, stalls: bool, far := 34.0) -> voi
 			var e := at + r * (li * 2.8) + f * 6.0
 			if _road_gap(e.x, e.y) > 1.5:
 				_box(ap, Vector3(.1, .02, 4.2), Vector3(-li * 2.8, 0, 3.6), Color(.62, .62, .6))
+
+# a path or driveway as one smooth ribbon that lies on the ground, its edges fading out into the snow
+func _ribbon(a: Vector2, b: Vector2, half: float, col: Color, feather := .7, up := 0.0) -> void:
+	if lot_st == null:
+		lot_st = SurfaceTool.new()
+		lot_st.begin(Mesh.PRIMITIVE_TRIANGLES)
+		lot_noise = FastNoiseLite.new(); lot_noise.frequency = .16; lot_noise.seed = 5
+	var ln := a.distance_to(b)
+	if ln < .5:
+		return
+	var n: int = max(2, int(ceil(ln / 1.0)))
+	var d := (b - a) / ln
+	var sd := Vector2(-d.y, d.x)
+	var snow := Color(.84, .87, .93)
+	var b0: int = lot_st.get_meta("n", 0)
+	for i in n + 1:
+		var c := a.lerp(b, float(i) / n)
+		var endfade: float = smoothstep(0.0, 1.2, (n - i) * ln / n)      # the far end melts away too
+		for k in 5:
+			var off: float = [-half - feather, -half, 0.0, half, half + feather][k]
+			var p := c + sd * off
+			var gap := _road_gap(p.x, p.y)
+			var inner := k >= 1 and k <= 3
+			var cc := col.lerp(Color(.085, .087, .095), smoothstep(3.0, .5, gap) * .8) if inner else snow
+			cc = cc.lerp(snow, 1.0 - endfade)
+			var lift: float = (lerp(.11, .06, smoothstep(.4, 2.6, gap)) if inner else .025) + up
+			lot_st.set_normal(Vector3.UP); lot_st.set_color(cc)
+			lot_st.add_vertex(Vector3(p.x, hgt(p.x, p.y) + lift, p.y))
+	for i in n:
+		for k in 4:
+			var q := b0 + i * 5 + k
+			lot_st.add_index(q); lot_st.add_index(q + 5); lot_st.add_index(q + 1)
+			lot_st.add_index(q + 1); lot_st.add_index(q + 5); lot_st.add_index(q + 6)
+	lot_st.set_meta("n", b0 + (n + 1) * 5)
 
 func _lots_done() -> void:
 	if lot_st == null:
@@ -1730,6 +1767,7 @@ func _bare_flush() -> void:
 
 func _bare_now(p: Vector3, h: float, rng: RandomNumberGenerator, twigs := true) -> void:
 	if not twigs:
+		return     # the little shrubs are gone for now
 		# a low shrub: a few thin canes from one root
 		var cane := Color(.3, .13, .1)
 		for i in 5:
@@ -1757,6 +1795,8 @@ func _bare_now(p: Vector3, h: float, rng: RandomNumberGenerator, twigs := true) 
 		var ln: float = h * lerp(.4, .25, t)
 		var mid: Vector3 = from + Vector3(cos(ang) * cos(el), sin(el), sin(ang) * cos(el)) * ln * .55
 		_bar(bark, from, mid, w0 * .42)
+		if i < 3:
+			_bar(Color(.84, .86, .9), from.lerp(mid, .15) + Vector3(0, w0 * .26, 0), mid + Vector3(0, w0 * .26, 0), .06, w0 * .36)   # snow lying along the limb
 		for j in 2:
 			var a2 := ang + (-.5 if j == 0 else .5) + rng.randf_range(-.12, .12)
 			var e2 := el + .28
@@ -1913,23 +1953,18 @@ func _yards() -> void:
 			var n: int = max(1, int(a.distance_to(b) / 3.0))
 			for i in n:
 				var p0 := a.lerp(b, float(i) / n); var p1 := a.lerp(b, float(i + 1) / n)
-				_bar(slush, _g(p0.x, p0.y, .02), _g(p1.x, p1.y, .02), .06, 3.0)
 				_keep_clear((p0.x + p1.x) / 2, (p0.y + p1.y) / 2, 3.0)
 				_walk_mark(p0.x, p0.y, 2.4)
 				_walk_mark((p0.x + p1.x) / 2, (p0.y + p1.y) / 2, 2.4)
 			var dv := (b - a).normalized(); var dl := Vector2(-dv.y, dv.x)
+			_ribbon(a, b, 1.45, slush, .8)
 			# tyre tracks down it
 			for e: float in [-.7, .7]:
-				for i in n:
-					var p0 := a.lerp(b, float(i) / n) + dl * e; var p1 := a.lerp(b, float(i + 1) / n) + dl * e
-					_bar(Color(.2, .21, .24), _g(p0.x, p0.y, .05), _g(p1.x, p1.y, .05), .03, .28)
+				_ribbon(a + dl * e, b + dl * e - dv * 1.0, .13, Color(.2, .21, .24), .12, .02)
 			# a trodden path from the front door to the driveway
 			var door := c + f * (d / 2 + .6)
 			var meet := a.lerp(b, float(_near_seg(door, a, b)[1]))
-			var pn: int = max(1, int(door.distance_to(meet) / 2.0))
-			for i in pn:
-				var q0 := door.lerp(meet, float(i) / pn); var q1 := door.lerp(meet, float(i + 1) / pn)
-				_bar(Color(.72, .73, .76), _g(q0.x, q0.y, .03), _g(q1.x, q1.y, .03), .04, .7)
+			_ribbon(meet, door, .34, Color(.66, .68, .72), .35, .012)
 			# a shovelled walk straight from the front door down to the road, with the snow thrown up either side
 			var wk_d := 1e9; var wk_q := bq; var wk_w := bw
 			for r in R:
@@ -1941,13 +1976,10 @@ func _yards() -> void:
 			var wk_a := wk_q + wk_dir * (wk_w - .2)
 			var wk_len := door.distance_to(wk_a)
 			if wk_len > 2.0 and wk_len < 45.0:
-				var wk_side := Vector2(-wk_dir.y, wk_dir.x)
+				_ribbon(wk_a, door, .55, Color(.45, .46, .5), .4, .02)
 				var wk_n: int = max(1, int(wk_len / 1.5))
 				for i in wk_n:
 					var q0 := wk_a.lerp(door, float(i) / wk_n); var q1 := wk_a.lerp(door, float(i + 1) / wk_n)
-					_bar(Color(.47, .48, .51), _g(q0.x, q0.y, .045), _g(q1.x, q1.y, .045), .05, 1.15)
-					for e: float in [-.72, .72]:
-						_bar(Color(.84, .86, .9), _g(q0.x + wk_side.x * e, q0.y + wk_side.y * e, .1), _g(q1.x + wk_side.x * e, q1.y + wk_side.y * e, .1), .2, .34)
 					_keep_clear((q0.x + q1.x) / 2, (q0.y + q1.y) / 2, 1.6)
 					_walk_mark(q0.x, q0.y, 1.7)
 					_walk_mark(q1.x, q1.y, 1.7)
@@ -2102,6 +2134,8 @@ func _yards() -> void:
 				continue
 			var g := _g(px, pz)
 			var a := rng.randf() * TAU
+			if roll < .93:
+				continue     # grass tufts and twig shrubs are gone for now; only the stones stay
 			if roll < .62:
 				# a tuft of dead grass standing out of the snow
 				for t in 4:
@@ -2118,6 +2152,52 @@ func _yards() -> void:
 				var rs := rng.randf_range(.6, 1.6)
 				_putb(stone, Basis(Vector3(.3, 1, .2).normalized(), a) * Basis.from_scale(Vector3(rs, rs * .6, rs * .8)), g + Vector3(0, rs * .12, 0))
 		sz += 5.0
+	# the woods: hardwoods among the evergreens, and deadfall, stumps, boulders and snags under them
+	var Wd: Array = M.w
+	var logc := Color(.16, .13, .11); var snowc := Color(.84, .86, .9)
+	sz = z0 + 8
+	while sz < z0 + (nz - 1) * G - 8:
+		var sx := x0 + 8
+		while sx < x0 + (nx - 1) * G - 8:
+			var px := sx + rng.randf_range(-4, 4); var pz := sz + rng.randf_range(-4, 4)
+			sx += 9.0
+			var roll := rng.randf()
+			var wi := int(clamp((pz - z0) / G, 0, nz - 1)) * nx + int(clamp((px - x0) / G, 0, nx - 1))
+			if float(Wd[wi]) < 6.0 or _road_gap(px, pz) < 6.0 or _in(hgrid, px, pz) or _on_walk(px, pz) or hgt(px, pz) < float(M.icey) + .4:
+				continue
+			var g := _g(px, pz)
+			var a := rng.randf() * TAU
+			if roll < .4:
+				_bare(_g(px, pz, -.1), rng.randf_range(9, 15), rng)
+				_keep_clear(px, pz, 1.5)
+			elif roll < .58:
+				# a fallen trunk, with snow lying along the top and a few broken stubs
+				var ln := rng.randf_range(3.5, 8.0); var th := rng.randf_range(.28, .5)
+				var e0 := _g(px - cos(a) * ln / 2, pz - sin(a) * ln / 2, th * .45); var e1 := _g(px + cos(a) * ln / 2, pz + sin(a) * ln / 2, th * .45)
+				_bar(logc, e0, e1, th)
+				_bar(snowc, e0 + Vector3(0, th * .5, 0), e1 + Vector3(0, th * .5, 0), .07, th * .8)
+				for t in 3:
+					var at := e0.lerp(e1, .25 + t * .25)
+					_bar(logc, at, at + Vector3(cos(a + 1.6) * .3, .7, sin(a + 1.6) * .3).normalized() * rng.randf_range(.5, 1.1), .07)
+			elif roll < .72:
+				# a stump under a cap of snow
+				var th := rng.randf_range(.35, .6); var sh := rng.randf_range(.35, .8)
+				_put(logc, Vector3(th, sh, th), g + Vector3(0, sh / 2, 0), a)
+				_put(snowc, Vector3(th * 1.12, .1, th * 1.12), g + Vector3(0, sh + .04, 0), a)
+			elif roll < .86:
+				# a boulder, snow on its back
+				var rs := rng.randf_range(.9, 2.4)
+				_putb(stone, Basis(Vector3.UP, a) * Basis.from_scale(Vector3(rs, rs * .7, rs * .8)), g + Vector3(0, rs * .22, 0))
+				_putb(snowc, Basis(Vector3.UP, a) * Basis.from_scale(Vector3(rs * .88, .12, rs * .7)), g + Vector3(0, rs * .58, 0))
+			else:
+				# a dead snag still standing, broken off at the top
+				var sh := rng.randf_range(4, 8)
+				var top := g + Vector3(rng.randf_range(-.1, .1), 1, rng.randf_range(-.1, .1)).normalized() * sh
+				_bar(logc, g, top, .3)
+				for t in 2:
+					var at := g.lerp(top, .5 + t * .25)
+					_bar(logc, at, at + Vector3(cos(a + t * 2.5), .5, sin(a + t * 2.5)).normalized() * rng.randf_range(.6, 1.3), .08)
+		sz += 9.0
 	# bare trees lining the roads through town
 	for r in R:
 		var P: Array = r.P
@@ -2712,7 +2792,8 @@ func _trees() -> void:
 			var pz := z + rng.randf_range(-3, 3)
 			var roll := rng.randf()
 			var kroll := rng.randf()
-			var ht := rng.randf_range(.75, 1.25)
+			var ht := .62 + .9 * pow(rng.randf(), 1.6)      # mostly middling, a few giants
+			var tilt := rng.randf_range(-.05, .05)
 			var turn := rng.randf() * TAU
 			x += 5.5
 			var wi := int(clamp((pz - z0) / G, 0, nz - 1)) * nx + int(clamp((px - x0) / G, 0, nx - 1))
@@ -2726,7 +2807,7 @@ func _trees() -> void:
 			var key := Vector3i(int(floor(px / CH)), int(floor(pz / CH)), k)
 			if not cells.has(key):
 				cells[key] = []
-			cells[key].append(Transform3D(Basis(Vector3.UP, turn).scaled(Vector3.ONE * h), Vector3(px, hgt(px, pz) - .15, pz)))
+			cells[key].append(Transform3D((Basis(Vector3.UP, turn) * Basis(Vector3.RIGHT, tilt)).scaled(Vector3.ONE * h), Vector3(px, hgt(px, pz) - .15, pz)))
 			count += 1
 		z += 5.5
 	for et in extra_trees:
@@ -2812,6 +2893,8 @@ var grain_mat: ShaderMaterial
 var indoor := 0.0
 # under a roof the picture changes: no fog, little grey daylight, colour comes back, the lamps do the work
 func _process(dt: float) -> void:
+	if prompt_bg:
+		_boxes()
 	if env == null or cam == null:
 		return
 	var from: Vector3 = cam.global_position if shooting or player == null else player.global_position + Vector3(0, 1.2, 0)
@@ -3106,6 +3189,52 @@ func _walkers(dt: float) -> void:
 
 const U := .67   # the screen is 854 wide now, not 1280
 
+func _frame(pad: int) -> StyleBoxFlat:
+	var sb := StyleBoxFlat.new()
+	sb.bg_color = Color(.035, .04, .055, .9)
+	sb.border_color = Color(.74, .64, .4, .9)
+	sb.set_border_width_all(1)
+	sb.set_corner_radius_all(2)
+	sb.set_content_margin_all(pad)
+	sb.shadow_color = Color(0, 0, 0, .5)
+	sb.shadow_size = 6
+	return sb
+
+# a label inside a framed box that shows only while it has something to say, and is only as big as the words
+func _boxed(layer: Node, px: int, col: Color, serif: bool, pad: int) -> Array:
+	var bg := PanelContainer.new()
+	bg.add_theme_stylebox_override("panel", _frame(pad))
+	bg.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	bg.visible = false
+	layer.add_child(bg)
+	var n := Label.new()
+	n.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	n.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	n.add_theme_font_size_override("font_size", px)
+	n.add_theme_color_override("font_color", col)
+	n.add_theme_constant_override("line_spacing", 3)
+	if serif:
+		var f := SystemFont.new()
+		f.font_names = PackedStringArray(["Georgia", "Times New Roman"])
+		n.add_theme_font_override("font", f)
+	bg.add_child(n)
+	return [bg, n]
+
+func _fit_box(b: PanelContainer, n: Label, on: bool, margin: float, widest: float) -> void:
+	b.visible = on
+	if not on:
+		return
+	var px: int = n.get_theme_font_size("font_size")
+	var w: float = n.get_theme_font("font").get_multiline_string_size(n.text, HORIZONTAL_ALIGNMENT_LEFT, -1, px).x
+	n.custom_minimum_size.x = clamp(w + 6.0, 60.0, widest)
+	b.reset_size()
+	b.set_anchors_and_offsets_preset(Control.PRESET_CENTER_BOTTOM, Control.PRESET_MODE_MINSIZE, int(margin))
+
+func _boxes() -> void:
+	_fit_box(menu_bg, menu, menu.text != "", 20, 700)
+	_fit_box(say_bg, speech, speech.text != "" and conv.is_empty() and not book_bg.visible, (30.0 + menu_bg.size.y) if menu_bg.visible else 34.0, 560)
+	_fit_box(prompt_bg, prompt, prompt.text != "" and conv.is_empty() and not book_bg.visible, (44.0 + say_bg.size.y + (menu_bg.size.y + 6.0 if menu_bg.visible else 0.0)) if say_bg.visible else 150.0, 520)
+
 func _label(layer: Node, preset: int, l: float, t: float, r: float, b: float, px: int) -> Label:
 	var n := Label.new()
 	n.set_anchors_preset(preset)
@@ -3191,11 +3320,13 @@ func _hud() -> void:
 	conv_opts.add_theme_color_override("default_color", Color(.9, .86, .74))
 	conv_opts.add_theme_constant_override("line_separation", 4)
 	vb.add_child(conv_opts)
-	prompt = _label(layer, Control.PRESET_CENTER_BOTTOM, -300, -215, 300, -185, 20)
-	prompt.add_theme_color_override("font_color", Color(1, .9, .7))
-	speech = _label(layer, Control.PRESET_CENTER_BOTTOM, -440, -180, 440, -90, 24)
-	menu = _label(layer, Control.PRESET_CENTER_BOTTOM, -620, -104, 620, -30, 19)
-	menu.add_theme_color_override("font_color", Color(1, .85, .5))
+	# every piece of text on screen sits in the same dark framed box as the conversations
+	var pb := _boxed(layer, 13, Color(1, .9, .7), false, 7)
+	prompt_bg = pb[0]; prompt = pb[1]
+	var sbx := _boxed(layer, 15, Color(.93, .91, .85), true, 12)
+	say_bg = sbx[0]; speech = sbx[1]
+	var mb := _boxed(layer, 13, Color(1, .85, .5), false, 9)
+	menu_bg = mb[0]; menu = mb[1]
 	vitals = _label(layer, Control.PRESET_BOTTOM_LEFT, 24, -28, 900, -4, 17)
 	vitals.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
 	bar = HBoxContainer.new()
@@ -3209,8 +3340,8 @@ func _hud() -> void:
 	goal_line.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
 	goal_line.autowrap_mode = TextServer.AUTOWRAP_OFF
 	goal_line.add_theme_color_override("font_color", Color(.95, .88, .7))
-	book_bg = ColorRect.new()
-	book_bg.color = Color(.05, .05, .06, .86)
+	book_bg = Panel.new()
+	book_bg.add_theme_stylebox_override("panel", _frame(0))
 	book_bg.set_anchors_preset(Control.PRESET_CENTER)
 	book_bg.offset_left = -380 * U; book_bg.offset_right = 380 * U; book_bg.offset_top = -280 * U; book_bg.offset_bottom = 250 * U
 	book_bg.visible = false
@@ -3997,7 +4128,10 @@ var known: Array = []    # what you have found out
 var conv: Dictionary = {}
 var goal_line: Label
 var book: Label
-var book_bg: ColorRect
+var book_bg: Panel
+var prompt_bg: PanelContainer
+var say_bg: PanelContainer
+var menu_bg: PanelContainer
 var conv_bg: PanelContainer
 var conv_name: Label
 var conv_body: Label
@@ -4400,6 +4534,11 @@ func _lifetest(dir: String) -> void:
 	print("LIFE porch: from %s to %s, %.1f m from the door (reach is 2.6), prompt [%s]" % [start, player.position, Vector2(player.position.x - float(hd[0]), player.position.z - float(hd[1])).length(), prompt.text])
 	await RenderingServer.frame_post_draw
 	get_viewport().get_texture().get_image().save_jpg(dir + "/porch.jpg", .88)
+	speech.text = "Neighbor:  Plow's been by twice and you'd never know it."
+	await _wait(.5)
+	await RenderingServer.frame_post_draw
+	get_viewport().get_texture().get_image().save_jpg(dir + "/boxes.jpg", .88)
+	speech.text = ""
 	_life(1.0)
 	print("LIFE line: ", life_line.text, " | goal: ", goal_line.text)
 	player.position = start
@@ -4701,6 +4840,8 @@ func _shoot(dir: String) -> void:
 		["item_gun", Vector3(float(M.marks.home.door[0]) - 5.0, hgt(M.marks.home.door[0], M.marks.home.door[1]) + 1.0, float(M.marks.home.door[1]) + 3.4), Vector3(float(M.marks.home.door[0]) - 3.6, hgt(M.marks.home.door[0], M.marks.home.door[1]) + .4, float(M.marks.home.door[1]) + 2.4)],
 		["item_food", Vector3(float(M.marks.kwik.x) + 5.2, hgt(M.marks.kwik.x, M.marks.kwik.z) + 1.1, float(M.marks.kwik.z) + 6.6), Vector3(float(M.marks.kwik.x) + 6.5, hgt(M.marks.kwik.x, M.marks.kwik.z) + .35, float(M.marks.kwik.z) + 5.6)],
 		["homefront", Vector3(float(M.marks.home.door[0]) - 14, 3.2, float(M.marks.home.door[1]) + 9), Vector3(float(M.marks.home.door[0]), 2.0, float(M.marks.home.door[1]))],
+		["woods", Vector3(-400, hgt(-400, 300) + 1.7, 300), Vector3(-380, hgt(-380, 290) + 1.6, 290)],
+		["wood2", Vector3(-400, hgt(-400, 300) + 1.7, 300), Vector3(-420, hgt(-420, 312) + 1.2, 312)],
 		["main_south", Vector3(lx + 16, 2.0, lz - 45), Vector3(lx + 12, 1.5, lz + 10)],
 		["leones", Vector3(lx + 24, 1.8, lz + 14), Vector3(lx - 2, 2.0, lz)],
 		["inside", Vector3(lx - 1.5, 1.6, lz + 3.5), Vector3(lx - 9, 1.2, lz - 1)],

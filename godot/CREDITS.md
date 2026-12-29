@@ -30,3 +30,7 @@ Changes: rescaled, grass and roof turned to snow, lamps given real lights, some 
 
 ## Cars
 - Parked cars (sedan, pickup, van): see `../assets/CARS-CREDITS.md` for authors and licences.
+
+## Sky
+
+- Kloofendal Overcast (Pure Sky) by Greg Zaal, Poly Haven, CC0. https://polyhaven.com/a/kloofendal_overcast_puresky

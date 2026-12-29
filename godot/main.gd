@@ -15,6 +15,7 @@ var flakes: GPUParticles3D
 var yaw := 0.0
 var pitch := 0.0
 var shooting := false
+var ps1_rect: ColorRect
 var testing := false     # any automated run: the keyboard is ignored
 
 # house models: file, height in metres, turn so the front faces the road, parts to hide
@@ -34,6 +35,8 @@ const HOUSE := {
 var packed := {}
 
 func _ready() -> void:
+	var a := OS.get_cmdline_user_args()
+	testing = a.size() > 0 and a[0] in ["top", "fight", "shot", "walk", "bench", "life"]
 	M = JSON.parse_string(FileAccess.get_file_as_string("res://data/map.json"))
 	nx = int(M.nx); nz = int(M.nz); G = float(M.G); x0 = float(M.bounds[0]); z0 = float(M.bounds[2])
 	_finer()
@@ -49,6 +52,9 @@ func _ready() -> void:
 	_academy()
 	_cumston()
 	_lots_done()
+	_welcome(1, false)      # Main Street, coming up from the south
+	_welcome(0, false)      # Route 202 from the west
+	_welcome(0, true)       # Route 202 from the east
 	_insides()
 	_yards()
 	_cars()
@@ -62,10 +68,13 @@ func _ready() -> void:
 	_townies()
 	await _clear_start()
 	_kaia()
+	_chunky(self)
+	get_viewport().mesh_lod_threshold = 14.0   # every model drops to its coarse, blocky version early
 	get_window().size_changed.connect(_fit_screen)
 	_fit_screen()
-	var a := OS.get_cmdline_user_args()
-	testing = a.size() > 0 and a[0] in ["top", "fight", "shot", "walk", "bench", "story"]
+	_life_start()
+	if testing:
+		clock = 16.3 * 60     # test pictures are taken at dusk, as before
 	if a.size() > 1 and a[0] == "top":
 		_top(a[1])
 	elif a.size() > 1 and a[0] == "fight":
@@ -74,14 +83,38 @@ func _ready() -> void:
 		_shoot(a[1])
 	elif a.size() > 0 and a[0] == "walk":
 		_walktest()
-	elif a.size() > 1 and a[0] == "story":
-		_storytest(a[1])
+	elif a.size() > 1 and a[0] == "life":
+		_lifetest(a[1])
 	elif a.size() > 0 and a[0] == "bench":
 		_bench()
 	else:
 		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
-		await get_tree().create_timer(2.2).timeout
-		_conv_start("dot")       # the game opens with Dot leaning over the counter
+		_load()
+
+# old-console textures: no smoothing, so every texture shows its pixels
+func _chunky(n: Node) -> void:
+	var meshes: Array = []
+	if n is MeshInstance3D:
+		var mi: MeshInstance3D = n
+		if mi.mesh:
+			meshes.append(mi.mesh)
+			for k in mi.mesh.get_surface_count():
+				_chunk_mat(mi.get_surface_override_material(k))
+		_chunk_mat(mi.material_override)
+	elif n is MultiMeshInstance3D:
+		var mm: MultiMeshInstance3D = n
+		if mm.multimesh and mm.multimesh.mesh:
+			meshes.append(mm.multimesh.mesh)
+		_chunk_mat(mm.material_override)
+	for m: Mesh in meshes:
+		for k in m.get_surface_count():
+			_chunk_mat(m.surface_get_material(k))
+	for c in n.get_children():
+		_chunky(c)
+
+func _chunk_mat(m: Material) -> void:
+	if m is BaseMaterial3D:
+		(m as BaseMaterial3D).texture_filter = BaseMaterial3D.TEXTURE_FILTER_NEAREST_WITH_MIPMAPS
 
 # never draw the 3D picture at more than about 1.4 million pixels; a full Retina screen is stretched up from that
 func _fit_screen() -> void:
@@ -315,34 +348,38 @@ func _road_prep() -> void:
 		H[key] = lerp(float(H[key]), float(best[key][1]) - .04, k)
 
 func _road_tex() -> ImageTexture:
-	# wet tar with slush: clear tyre tracks, snow along the edges and down the middle
+	# a plowed winter road, kept simple: even dark tar, a crisp band of packed snow down each edge, a worn double yellow line
 	var W := 128; var L := 512
 	var img := Image.create(W, L, true, Image.FORMAT_RGB8)
 	var nz1 := FastNoiseLite.new(); nz1.frequency = .9; nz1.seed = 3
-	var nz2 := FastNoiseLite.new(); nz2.frequency = .35; nz2.seed = 8
+	var nz2 := FastNoiseLite.new(); nz2.frequency = .5; nz2.seed = 8
 	for y in L:
 		var th := TAU * y / L
 		var cy := cos(th) * 6.0; var sy := sin(th) * 6.0   # round a circle, so the strip repeats without a seam
+		var wob: float = nz2.get_noise_2d(cy * 2.0, sy * 2.0) * .012
 		for x in W:
 			var u := x / float(W - 1)
 			var grain: float = nz1.get_noise_3d(x * .6, cy * 9, sy * 9)
-			var drift: float = nz2.get_noise_3d(u * 5.0, cy, sy)
-			var sn := smoothstep(.16, .02, u) + smoothstep(.84, .98, u)
-			sn += .55 * exp(-pow((u - .5) / .05, 2))
-			sn += .28 * exp(-pow((u - .25) / .045, 2)) + .28 * exp(-pow((u - .75) / .045, 2))
-			sn = clamp(sn + drift * .45 - .05, 0.0, 1.0)
-			var tar := Color(.085, .087, .095) * (1.0 + grain * .35)
-			var slush := Color(.56, .6, .67) * (1.0 + grain * .08)
-			img.set_pixel(x, y, tar.lerp(slush, sn))
+			var col := Color(.105, .108, .118) * (1.0 + grain * .1)
+			# where the tyres run the tar is a shade darker and wetter
+			col = col * (1.0 - .1 * (exp(-pow((u - .27) / .07, 2)) + exp(-pow((u - .73) / .07, 2))))
+			if (x == 61 or x == 62 or x == 65 or x == 66) and nz2.get_noise_3d(x * 3.0, cy * 5.0, sy * 5.0) > -.32:
+				col = Color(.6, .49, .17)
+			var edge: float = min(u, 1.0 - u)
+			if edge < .075 + wob:
+				col = Color(.66, .69, .75) * (1.0 + grain * .03)
+			elif edge < .1 + wob:
+				col = col.lerp(Color(.42, .45, .5), .6)
+			img.set_pixel(x, y, col)
 	img.generate_mipmaps()
 	return ImageTexture.create_from_image(img)
 
 func _roads() -> void:
 	var tar := StandardMaterial3D.new()
 	tar.albedo_texture = _road_tex()
-	tar.roughness = .55
+	tar.roughness = .82
 	var bank := StandardMaterial3D.new()
-	bank.albedo_color = Color(.6, .64, .72)
+	bank.albedo_color = Color(.66, .69, .75)
 	bank.roughness = .95
 	for r in M.roads:
 		var P: Array = r.P
@@ -760,7 +797,7 @@ func _board(pos: Vector3, ry: float, title: String, sub: String, st: int) -> voi
 	_box(root, Vector3(wide + .8, tall, .08), Vector3.ZERO, S[0])
 	_box(root, Vector3(wide + .95, tall + .15, .05), Vector3(0, 0, -.03), edge)
 
-func _building(kind: String, x: float, z: float, ry: float, height: float, sign: Array) -> void:
+func _building(kind: String, x: float, z: float, ry: float, height: float, sign: Array, exact := false) -> void:
 	var n := _fit(kind)
 	var sz: Vector3 = n.get_meta("size")
 	var k := height / sz.y
@@ -773,14 +810,20 @@ func _building(kind: String, x: float, z: float, ry: float, height: float, sign:
 	z -= front.z * back
 	n.position = Vector3(x, hgt(x, z) - .02, z)
 	n.rotation.y = ry + float(n.get_meta("turn"))
-	var body := StaticBody3D.new()
-	var cs := CollisionShape3D.new()
-	var bs := BoxShape3D.new()
-	bs.size = sz / k * Vector3(.92, 1, .92)
-	cs.shape = bs
-	cs.position.y = sz.y / k / 2
-	body.add_child(cs)
-	n.add_child(body)
+	if exact:
+		# collide with the model itself, so its porch and steps can be walked on
+		for m: MeshInstance3D in n.find_children("*", "MeshInstance3D", true, false):
+			if m.visible:
+				m.create_trimesh_collision()
+	else:
+		var body := StaticBody3D.new()
+		var cs := CollisionShape3D.new()
+		var bs := BoxShape3D.new()
+		bs.size = sz / k * Vector3(.92, 1, .92)
+		cs.shape = bs
+		cs.position.y = sz.y / k / 2
+		body.add_child(cs)
+		n.add_child(body)
 	if not sign.is_empty():
 		_board(n.position + front * (depth / 2 + .3) + Vector3(0, 3.4, 0), ry, sign[0], sign[1], sign[2])
 		doors.append([n.position + front * (depth / 2 + .5), sign[3]])
@@ -889,11 +932,12 @@ func _downtown() -> void:
 	var E := -PI / 2   # faces west, toward the road, for buildings on the east side
 	var W := PI / 2
 	_police()
-	_building("brick", mk.store[0], mk.store[1], E, 8.5, ["Monmouth General Store", "Dry goods · Bait · Shells · Since 1848", 1, "Closed. The sign says BACK IN 5 MINUTES. The ink has faded."])
+	_building("brick", mk.store[0], mk.store[1], E, 8.5, ["Monmouth General Store", "Dry goods · Bait · Shells · Since 1848", 1, "Monmouth General Store."])
 	_building("blue", mk.bakery[0], mk.bakery[1], E, 7.0, ["Apple Valley Bakery", "Bread at six. Gone by seven.", 2, "Locked. The ovens are on. You can smell bread that nobody is baking."])
 	_building("brick", mk.townoff[0], mk.townoff[1], E, 7.5, ["TOWN OF MONMOUTH", "Incorporated 1792 · Town Office", 3, "Locked. A notice on the glass: TOWN MEETING POSTPONED UNTIL WE ARE ALL HERE."])
-	_building("farm", mk.home.x, mk.home.z, E, 7.6, [])
-	doors.append([Vector3(float(mk.home.door[0]), hgt(mk.home.door[0], mk.home.door[1]), float(mk.home.door[1])), "264 Academy Road. Your hand knows this doorknob. The key is not in any of your pockets."])
+	_building("farm", mk.home.x, mk.home.z, E, 7.6, [], true)
+	doors.append([Vector3(float(mk.home.door[0]), hgt(mk.home.door[0], mk.home.door[1]), float(mk.home.door[1])), "264 Academy Road. Home."])
+	M.parked.append([float(mk.home.door[0]) - 7.0, float(mk.home.door[1]) + 7.5, 0.0, "#6e2420", 0])   # your car
 	# stand-ins until each of these gets its own model
 	_building("brick", M.sites.north.x, M.sites.north.z, 0.0, 15.0, ["TEX TECH", "Third shift only. No visitors.", 4, "A time clock ticks behind the door. Your card is not in the rack. There is a gap where one was."])
 	_kwik()
@@ -1524,7 +1568,7 @@ var dog_head: Node3D
 var dog_ph := 0.0
 var dog_growl := 0.0
 var dog_pet := 0
-const PET := ["Kaia leans her whole weight against your leg. She knows you, even if you don't.", "Her ears go up. She is looking down the road at something you can't see.", "She licks your hand once and looks back toward Leone's.", "The tag on her collar says KAIA. On the back, a phone number with the last digits worn off."]
+const PET := ["Kaia leans her whole weight against your leg.", "Her ears go up. She is looking down the road at something you can't see.", "She licks your hand once and looks toward home.", "Snow on her nose. She sneezes and looks at you as if you did it."]
 
 var dog_sk: Skeleton3D
 var dog_b := {}
@@ -1649,21 +1693,71 @@ func _g(x: float, z: float, up := 0.0) -> Vector3:
 	return Vector3(x, hgt(x, z) + up, z)
 
 # a leafless maple: a trunk, five boughs, a few twigs each
+# walkways and driveways, in 1 m squares: nothing gets planted or fenced across them
+var walk := {}
+func _walk_mark(x: float, z: float, r: float) -> void:
+	for i in range(int(floor(x - r)), int(floor(x + r)) + 1):
+		for j in range(int(floor(z - r)), int(floor(z + r)) + 1):
+			if Vector2(i + .5 - x, j + .5 - z).length() <= r + .5:
+				walk[Vector2i(i, j)] = true
+
+func _on_walk(x: float, z: float) -> bool:
+	return walk.has(Vector2i(int(floor(x)), int(floor(z))))
+
+# bare trees are only planted once every walkway is laid, so none ends up standing in one
+var bare_q: Array = []
 func _bare(p: Vector3, h: float, rng: RandomNumberGenerator, twigs := true) -> void:
-	var bark := Color(.17, .14, .13)
-	var th: float = .34 if twigs else .08
-	_put(bark, Vector3(th, h * .45, th), p + Vector3(0, h * .22, 0), rng.randf() * TAU)
-	for i in (5 if twigs else 4):
-		var a := rng.randf() * TAU
-		var el := rng.randf_range(.6, 1.15)
-		var s := p + Vector3(0, h * rng.randf_range(.3, .45), 0)
-		var dir := Vector3(cos(a) * cos(el), sin(el), sin(a) * cos(el))
-		var e := s + dir * h * rng.randf_range(.3, .5)
-		_bar(bark, s, e, .15 if twigs else .045)
-		for j in (2 if twigs else 1):
-			var a2 := a + rng.randf_range(-1.1, 1.1)
-			var from := s.lerp(e, .55 + j * .4)
-			_bar(bark, from, from + Vector3(cos(a2) * .6, rng.randf_range(.5, 1.0), sin(a2) * .6).normalized() * h * rng.randf_range(.16, .26), .07 if twigs else .025)
+	bare_q.append([p, h, rng.randi(), twigs])
+
+func _bare_flush() -> void:
+	var r := RandomNumberGenerator.new()
+	var skipped := 0
+	for b in bare_q:
+		if _on_walk(b[0].x, b[0].z):
+			skipped += 1
+			continue
+		r.seed = b[2]
+		_bare_now(b[0], b[1], r, b[3])
+	print("bare trees ", bare_q.size() - skipped, ", kept off walkways ", skipped)
+	bare_q.clear()
+
+func _bare_now(p: Vector3, h: float, rng: RandomNumberGenerator, twigs := true) -> void:
+	if not twigs:
+		# a low shrub: a few thin canes from one root
+		var cane := Color(.3, .13, .1)
+		for i in 5:
+			var a := rng.randf() * TAU
+			var el := rng.randf_range(.9, 1.3)
+			_bar(cane, p, p + Vector3(cos(a) * cos(el), sin(el), sin(a) * cos(el)) * h * rng.randf_range(.35, .5), .045)
+		return
+	# a hardwood in winter: a trunk that tapers, limbs set evenly round it that sweep up and fork, a thin leader on top
+	var bark := Color(.19, .165, .15).lerp(Color(.26, .235, .22), rng.randi_range(0, 2) / 2.0)   # three shades only, so trees still draw in batches
+	var lean := Vector3(rng.randf_range(-.05, .05), 0, rng.randf_range(-.05, .05))
+	var w0 := h * .042
+	var at := p
+	var k := 0
+	for part: Array in [[.24, 1.0], [.2, .8], [.2, .6], [.3, .28]]:
+		var up := at + (Vector3.UP + lean * k) * h * float(part[0])
+		_bar(bark, at, up, w0 * float(part[1]))
+		at = up
+		k += 1
+	var turn := rng.randf() * TAU
+	for i in 5:
+		var t := i / 4.0
+		var from: Vector3 = p + (Vector3.UP + lean) * h * lerp(.3, .62, t)
+		var ang := turn + i * 2.4
+		var el: float = lerp(.5, 1.0, t)
+		var ln: float = h * lerp(.4, .25, t)
+		var mid: Vector3 = from + Vector3(cos(ang) * cos(el), sin(el), sin(ang) * cos(el)) * ln * .55
+		_bar(bark, from, mid, w0 * .42)
+		for j in 2:
+			var a2 := ang + (-.5 if j == 0 else .5) + rng.randf_range(-.12, .12)
+			var e2 := el + .28
+			var d2 := Vector3(cos(a2) * cos(e2), sin(e2), sin(a2) * cos(e2))
+			var tip: Vector3 = mid + d2 * ln * .55
+			_bar(bark, mid, tip, w0 * .24)
+			if j == 0:
+				_bar(bark, tip, tip + (d2 + Vector3(0, .6, 0)).normalized() * ln * .3, w0 * .13)
 
 func _fence(col: Color, a: Vector2, b: Vector2) -> void:
 	var n: int = max(1, int(a.distance_to(b) / 2.4))
@@ -1671,7 +1765,7 @@ func _fence(col: Color, a: Vector2, b: Vector2) -> void:
 	for i in n + 1:
 		var q := a.lerp(b, float(i) / n)
 		var g := _g(q.x, q.y)
-		if _road_gap(q.x, q.y) < 1.5:
+		if _road_gap(q.x, q.y) < 1.5 or _on_walk(q.x, q.y):
 			last = Vector3.ZERO
 			continue
 		_put(col, Vector3(.11, 1.05, .11), g + Vector3(0, .5, 0))
@@ -1788,7 +1882,7 @@ func _yards() -> void:
 		# two bare trees in every yard that has room
 		for t in 5:
 			var tp: Vector2 = c + f * (d / 2 + rng.randf_range(3, 9)) * (1.0 if t % 2 == 0 else -1.0) - rt * side * (w / 2 + rng.randf_range(1.5, 6)) * (1.0 if t < 3 else -1.0) + (rt * rng.randf_range(-8, 8) if t == 4 else Vector2.ZERO)
-			if _road_gap(tp.x, tp.y) > 2.5 and not _in(hgrid, tp.x, tp.y) and hgt(tp.x, tp.y) > float(M.icey) + .4:
+			if _road_gap(tp.x, tp.y) > 4.0 and not _in(hgrid, tp.x, tp.y) and hgt(tp.x, tp.y) > float(M.icey) + .4:
 				_bare(_g(tp.x, tp.y, -.1), rng.randf_range(7, 11), rng)
 				_keep_clear(tp.x, tp.y, 3.0)
 		if kind == "wreck" or kind == "obarn":
@@ -1814,6 +1908,8 @@ func _yards() -> void:
 				var p0 := a.lerp(b, float(i) / n); var p1 := a.lerp(b, float(i + 1) / n)
 				_bar(slush, _g(p0.x, p0.y, .02), _g(p1.x, p1.y, .02), .06, 3.0)
 				_keep_clear((p0.x + p1.x) / 2, (p0.y + p1.y) / 2, 3.0)
+				_walk_mark(p0.x, p0.y, 2.4)
+				_walk_mark((p0.x + p1.x) / 2, (p0.y + p1.y) / 2, 2.4)
 			var dv := (b - a).normalized(); var dl := Vector2(-dv.y, dv.x)
 			# tyre tracks down it
 			for e: float in [-.7, .7]:
@@ -1827,6 +1923,27 @@ func _yards() -> void:
 			for i in pn:
 				var q0 := door.lerp(meet, float(i) / pn); var q1 := door.lerp(meet, float(i + 1) / pn)
 				_bar(Color(.72, .73, .76), _g(q0.x, q0.y, .03), _g(q1.x, q1.y, .03), .04, .7)
+			# a shovelled walk straight from the front door down to the road, with the snow thrown up either side
+			var wk_d := 1e9; var wk_q := bq; var wk_w := bw
+			for r in R:
+				for p in r.P:
+					var dd := Vector2(float(p[0]) - door.x, float(p[1]) - door.y).length_squared()
+					if dd < wk_d:
+						wk_d = dd; wk_q = Vector2(p[0], p[1]); wk_w = float(r.w) / 2
+			var wk_dir := (door - wk_q).normalized()
+			var wk_a := wk_q + wk_dir * (wk_w - .2)
+			var wk_len := door.distance_to(wk_a)
+			if wk_len > 2.0 and wk_len < 45.0:
+				var wk_side := Vector2(-wk_dir.y, wk_dir.x)
+				var wk_n: int = max(1, int(wk_len / 1.5))
+				for i in wk_n:
+					var q0 := wk_a.lerp(door, float(i) / wk_n); var q1 := wk_a.lerp(door, float(i + 1) / wk_n)
+					_bar(Color(.47, .48, .51), _g(q0.x, q0.y, .045), _g(q1.x, q1.y, .045), .05, 1.15)
+					for e: float in [-.72, .72]:
+						_bar(Color(.84, .86, .9), _g(q0.x + wk_side.x * e, q0.y + wk_side.y * e, .1), _g(q1.x + wk_side.x * e, q1.y + wk_side.y * e, .1), .2, .34)
+					_keep_clear((q0.x + q1.x) / 2, (q0.y + q1.y) / 2, 1.6)
+					_walk_mark(q0.x, q0.y, 1.7)
+					_walk_mark(q1.x, q1.y, 1.7)
 			# a garage at the top of the driveway
 			if hi % 3 != 1 and kind != "mobile" and kind != "trailer":
 				var gp0 := b + dv * 4.8
@@ -1950,7 +2067,7 @@ func _yards() -> void:
 		while sx < x0 + (nx - 1) * G - 10:
 			var px := sx + rng.randf_range(-5, 5); var pz := sz + rng.randf_range(-5, 5)
 			sx += 7.0
-			if rng.randf() < .3 or _road_gap(px, pz) < 2.0 or _in(hgrid, px, pz) or taken.has(Vector2i(int(floor(px / 4.0)), int(floor(pz / 4.0)))) or hgt(px, pz) < float(M.icey) + .4:
+			if rng.randf() < .3 or _road_gap(px, pz) < 2.0 or _in(hgrid, px, pz) or _on_walk(px, pz) or taken.has(Vector2i(int(floor(px / 4.0)), int(floor(pz / 4.0)))) or hgt(px, pz) < float(M.icey) + .4:
 				continue
 			_bare(_g(px, pz, -.1), rng.randf_range(2.2, 5.5), rng, false)
 		sz += 7.0
@@ -1960,7 +2077,7 @@ func _yards() -> void:
 		while sx < x0 + (nx - 1) * G - 12:
 			var px := sx + rng.randf_range(-6, 6); var pz := sz + rng.randf_range(-6, 6)
 			sx += 15.0
-			if rng.randf() < .35 or _road_gap(px, pz) < 3.0 or _in(hgrid, px, pz) or taken.has(Vector2i(int(floor(px / 4.0)), int(floor(pz / 4.0)))) or hgt(px, pz) < float(M.icey) + .4:
+			if rng.randf() < .35 or _road_gap(px, pz) < 3.0 or _in(hgrid, px, pz) or _on_walk(px, pz) or taken.has(Vector2i(int(floor(px / 4.0)), int(floor(pz / 4.0)))) or hgt(px, pz) < float(M.icey) + .4:
 				continue
 			_bare(_g(px, pz, -.1), rng.randf_range(7, 12), rng)
 			_keep_clear(px, pz, 2.5)
@@ -1974,7 +2091,7 @@ func _yards() -> void:
 			var px := sx + rng.randf_range(-2.4, 2.4); var pz := sz + rng.randf_range(-2.4, 2.4)
 			sx += 5.0
 			var roll := rng.randf()
-			if roll < .3 or _road_gap(px, pz) < 1.2 or _in(hgrid, px, pz) or taken.has(Vector2i(int(floor(px / 4.0)), int(floor(pz / 4.0)))) or hgt(px, pz) < float(M.icey) + .3:
+			if roll < .3 or _road_gap(px, pz) < 1.2 or _in(hgrid, px, pz) or _on_walk(px, pz) or taken.has(Vector2i(int(floor(px / 4.0)), int(floor(pz / 4.0)))) or hgt(px, pz) < float(M.icey) + .3:
 				continue
 			var g := _g(px, pz)
 			var a := rng.randf() * TAU
@@ -2007,7 +2124,7 @@ func _yards() -> void:
 			run = rng.randf_range(-3, 3)
 			var dir := (Vector2(P[i + 1][0], P[i + 1][1]) - Vector2(P[i - 1][0], P[i - 1][1])).normalized()
 			var at := p + Vector2(-dir.y, dir.x) * (w + rng.randf_range(5.5, 8.0)) * (1.0 if i % 2 == 0 else -1.0)
-			if _road_gap(at.x, at.y) < 2.5 or _in(hgrid, at.x, at.y) or hgt(at.x, at.y) < float(M.icey) + .4:
+			if _road_gap(at.x, at.y) < 4.0 or _in(hgrid, at.x, at.y) or hgt(at.x, at.y) < float(M.icey) + .4:
 				continue
 			_bare(_g(at.x, at.y, -.1), rng.randf_range(8, 12), rng)
 			_keep_clear(at.x, at.y, 3.0)
@@ -2188,6 +2305,7 @@ func _yards() -> void:
 	blink_light.omni_range = 16.0
 	blink_light.position = Vector3(0, -.6, 0)
 	sig.add_child(blink_light)
+	_bare_flush()
 	# draw every box of one colour in a map square as a single batch
 	var cube := BoxMesh.new()
 	var total := 0
@@ -2408,6 +2526,9 @@ func _boarding(dt: float) -> void:
 
 func _get_in(c: Dictionary) -> void:
 	drv = c
+	if not c.has("fuel"):
+		c["fuel"] = 55.0
+	last_car = c
 	c.lamps.visible = true
 	player.get_child(0).disabled = true
 	me.get_meta("ap").play("m/sit", .3)
@@ -2428,6 +2549,10 @@ func _drive(dt: float) -> void:
 	var gas := (1.0 if Input.is_physical_key_pressed(KEY_W) else 0.0) - (1.0 if Input.is_physical_key_pressed(KEY_S) else 0.0)
 	var steer := (1.0 if Input.is_physical_key_pressed(KEY_A) else 0.0) - (1.0 if Input.is_physical_key_pressed(KEY_D) else 0.0)
 	var sp: float = drv.speed
+	if float(drv.fuel) <= 0.0:
+		gas = 0.0
+		if speech.text == "" or speech.text.begins_with("W S"):
+			speech.text = "Out of gas."
 	if gas != 0 and signf(gas) != signf(sp) and absf(sp) > .5:
 		sp = move_toward(sp, 0, 14 * dt)       # braking
 	else:
@@ -2449,6 +2574,7 @@ func _drive(dt: float) -> void:
 	if absf(real) < absf(sp) - 1.5:
 		sp = real                              # ran into something
 	drv.speed = sp
+	drv.fuel = max(0.0, float(drv.fuel) - absf(sp) * dt * .017)
 	for f in foes:
 		if f.hp > 0 and absf(sp) > 4 and f.body.position.distance_to(b.position) < drv.len / 2 + .5:
 			_hurt(f, 99)
@@ -2463,8 +2589,52 @@ func _drive(dt: float) -> void:
 		yaw = lerp_angle(yaw, atan2(fwd.x, fwd.z) + PI, dt * 2.2)
 	pivot.rotation = Vector3(pitch, yaw, 0)
 	flakes.global_position = b.global_position + Vector3(0, 11, 0)
-	vitals.text = "Health %d      %d mph" % [int(hp), int(absf(sp) * 2.24)]
+	vitals.text = "Health %d      %d mph      Gas %d%%" % [int(hp), int(absf(sp) * 2.24), int(drv.fuel)]
 	prompt.text = ""
+
+# the board at the edge of town: dark paint, worn gold lettering, two gooseneck lamps leaning over it
+func _welcome(road: int, from_end: bool, right := true) -> void:
+	var P: Array = []
+	for r in M.roads:
+		if int(r.i) == road:
+			P = r.P
+	if P.size() < 40:
+		return
+	var k: int = P.size() - 15 if from_end else 14
+	var k2: int = k - 3 if from_end else k + 3
+	var at := Vector2(P[k][0], P[k][1])
+	var d := (Vector2(P[k2][0], P[k2][1]) - at).normalized()     # the way you are driving as you come in
+	var side := Vector2(-d.y, d.x) * (1.0 if right else -1.0)
+	var pos := at + side * 8.5
+	var root := Node3D.new()
+	root.position = Vector3(pos.x, hgt(pos.x, pos.y) - .1, pos.y)
+	var face := (-d - side * .3).normalized()                # turned a little toward the road
+	root.rotation.y = atan2(face.x, face.y)
+	add_child(root)
+	_keep_clear(pos.x, pos.y, 5.0)
+	for px: float in [-1.9, 1.9]:
+		_box(root, Vector3(.24, 2.4, .24), Vector3(px, 1.1, -.05), Color(.1, .09, .08))
+	_box(root, Vector3(5.6, 2.9, .14), Vector3(0, 3.05, 0), Color(.17, .18, .17))      # the frame
+	_box(root, Vector3(5.3, 2.6, .2), Vector3(0, 3.05, .02), Color(.07, .09, .095))    # the board
+	_box(root, Vector3(5.7, .12, .34), Vector3(0, 4.55, 0), Color(.86, .88, .92))      # snow along the top
+	var gold := Color(.74, .64, .4)
+	_text(root, "Welcome to", Vector3(0, 3.72, .14), 118, gold, ["Georgia", "Times New Roman"])
+	_text(root, "Monmouth", Vector3(0, 2.86, .14), 212, gold, ["Georgia", "Times New Roman"])
+	_text(root, "MAINE  ·  INCORPORATED 1792", Vector3(0, 2.02, .14), 44, gold.darkened(.25), ["Georgia", "Times New Roman"])
+	for px: float in [-1.45, 1.45]:
+		_box(root, Vector3(.05, .5, .05), Vector3(px, 4.7, 0), Color(.05, .05, .05))
+		_box(root, Vector3(.05, .05, .75), Vector3(px, 4.95, .36), Color(.05, .05, .05))
+		_box(root, Vector3(.34, .12, .34), Vector3(px, 4.9, .78), Color(.06, .07, .07))
+		_box(root, Vector3(.2, .04, .2), Vector3(px, 4.83, .78), Color(1, .9, .65), 3.0)
+		_lamp(root.to_global(Vector3(px, 4.6, .8)), Color(1, .86, .6), 1.6, 5.5, false)
+	var body := StaticBody3D.new()
+	var cs := CollisionShape3D.new()
+	var bs := BoxShape3D.new()
+	bs.size = Vector3(4.2, 4.4, .4)
+	cs.shape = bs
+	cs.position.y = 2.2
+	body.add_child(cs)
+	root.add_child(body)
 
 # ---------- trees and street lights ----------
 var taken := {}  # 4 m cells where nothing may be planted
@@ -2510,7 +2680,7 @@ func _parts(path: String, height: float) -> Array:
 func _trees() -> void:
 	for r in M.roads:
 		for p in r.P:
-			_keep_clear(p[0], p[1], 7.5)
+			_keep_clear(p[0], p[1], 9.0)
 	for p in M.rail:
 		_keep_clear(p[0], p[1], 5.0)
 	for h in M.houses:
@@ -2539,7 +2709,7 @@ func _trees() -> void:
 			var turn := rng.randf() * TAU
 			x += 5.5
 			var wi := int(clamp((pz - z0) / G, 0, nz - 1)) * nx + int(clamp((px - x0) / G, 0, nx - 1))
-			if float(W[wi]) < 6.0 or taken.has(Vector2i(int(floor(px / 4.0)), int(floor(pz / 4.0)))):
+			if float(W[wi]) < 6.0 or _on_walk(px, pz) or taken.has(Vector2i(int(floor(px / 4.0)), int(floor(pz / 4.0)))):
 				continue
 			var d := noise.get_noise_2d(px, pz)
 			if roll > clamp(.5 + d * 1.6, .4, .92):
@@ -2642,13 +2812,19 @@ func _process(dt: float) -> void:
 	var roofed := from.y < -40.0 or not get_world_3d().direct_space_state.intersect_ray(q).is_empty()
 	indoor = move_toward(indoor, 1.0 if roofed else 0.0, dt * (30.0 if shooting else 1.6))
 	var k := indoor
-	env.fog_density = lerp(.03, .006, k)
-	env.ambient_light_energy = lerp(.5, .32, k)
-	env.ambient_light_color = Color(.46, .54, .74).lerp(Color(.62, .5, .42), k)
+	var d := _daylight()      # 0 night, .25 dusk, 1 overcast day
+	var sky: Color = Color(.035, .045, .08).lerp(DUSK, min(1.0, d * 4)) if d < .25 else DUSK.lerp(Color(.6, .64, .7), (d - .25) / .75)
+	env.background_color = sky
+	env.background_energy_multiplier = lerp(.02, .16, d * 4) if d < .25 else lerp(.16, .8, (d - .25) / .75)
+	env.fog_light_color = sky
+	env.fog_density = lerp(lerp(.03, .02, d), .006, k)
+	env.ambient_light_energy = lerp(lerp(.3, .85, d) if d > .25 else lerp(.3, .5, d * 4), .32, k)
+	env.ambient_light_color = Color(.4, .48, .72).lerp(Color(.8, .84, .9), d).lerp(Color(.62, .5, .42), k)
+	sun.light_color = Color(.55, .65, .9).lerp(Color(.95, .95, 1.0), d)
 	env.adjustment_saturation = lerp(.78, 1.0, k)
 	env.adjustment_contrast = lerp(1.08, 1.16, k)
 	env.glow_intensity = lerp(.25, .5, k)
-	sun.light_energy = lerp(.16, .05, k)
+	sun.light_energy = lerp(lerp(.06, .55, d) if d > .25 else lerp(.06, .16, d * 4), .05, k)
 	if grain_mat:
 		grain_mat.set_shader_parameter("amt", lerp(1.0, .45, k))
 	if flakes:
@@ -2656,7 +2832,14 @@ func _process(dt: float) -> void:
 
 func _sky() -> void:
 	var en := Environment.new()
-	en.background_mode = Environment.BG_COLOR
+	# a photographed overcast sky (Poly Haven, CC0); the fog only partly covers it
+	var pan := PanoramaSkyMaterial.new()
+	pan.panorama = load("res://assets/sky/overcast.hdr")
+	var sk := Sky.new()
+	sk.sky_material = pan
+	en.sky = sk
+	en.background_mode = Environment.BG_SKY
+	en.fog_sky_affect = .55
 	en.background_color = DUSK
 	en.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
 	en.ambient_light_color = Color(.46, .54, .74)
@@ -2849,11 +3032,11 @@ func _leones_people() -> void:
 
 func _people() -> void:
 	var mk: Dictionary = M.marks
-	var chief := _npc("Chief Annese", 0, 0, 0.0, Color(.62, .5, .38), ["Sit down a minute. You came in on foot? From which way?", "No wallet, no licence, no name. I've had the job nineteen years and that's a first for December.", "Stay in town where I can find you. And stay off the ice after dark.", "If you remember anything, anything at all, you come and tell me before you tell anybody else."])
+	var chief := _npc("Chief Annese", 0, 0, 0.0, Color(.62, .5, .38), ["Nineteen years in this job and December still surprises me.", "Stay off the ice after dark.", "If you see anybody about at night you don't know, you tell me first."])
 	chief[0].position = Vector3(float(mk.police[0]) - 2.4, DEEP, float(mk.police[1]) + .5)
 	_hat(chief[0])
 	chief[0].set_meta("conv", "chief")
-	var clerk := _npc("Kwik Shop clerk", 0, 0, -PI / 2, Color(.75, .4, .35), ["Coffee's fresh. Made it an hour ago. Or yesterday. The clock's been funny.", "You want Italians, they're by the door. Take them. Nobody's paying this week.", "Annese was in asking about you. Before you got here. I thought that was strange too.", "Don't go down to the beach. That's not advice, it's just what people have stopped doing."])
+	var clerk := _npc("Kwik Shop clerk", 0, 0, -PI / 2, Color(.75, .4, .35), ["Coffee's fresh. Made it an hour ago.", "Italians are by the door.", "Plow's been by twice and you'd never know it."])
 	clerk[0].position = Vector3(float(mk.kwik.x) + 4.6, DEEP, float(mk.kwik.z) + 1.5)
 	clerk[0].set_meta("conv", "kwik")
 	_leones_people()
@@ -2931,6 +3114,17 @@ func _label(layer: Node, preset: int, l: float, t: float, r: float, b: float, px
 func _hud() -> void:
 	var layer := CanvasLayer.new()
 	add_child(layer)
+	# old-console picture: big square pixels and few colours, under everything else
+	var lo := ColorRect.new()
+	lo.set_anchors_preset(Control.PRESET_FULL_RECT)
+	lo.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var lsh := Shader.new()
+	lsh.code = "shader_type canvas_item;\nuniform sampler2D scr : hint_screen_texture, filter_nearest;\nuniform vec2 res = vec2(320.0, 180.0);\nconst float m[16] = float[16](0.0,8.0,2.0,10.0,12.0,4.0,14.0,6.0,3.0,11.0,1.0,9.0,15.0,7.0,13.0,5.0);\nvoid fragment(){ vec2 p = floor(SCREEN_UV * res); vec3 c = texture(scr, (p + .5) / res).rgb; int i = int(mod(p.x, 4.0)) + int(mod(p.y, 4.0)) * 4; float d = (m[i] + .5) / 16.0; c = floor(c * 31.0 + d) / 31.0; COLOR = vec4(c, 1.0); }"
+	var lsm := ShaderMaterial.new()
+	lsm.shader = lsh
+	lo.material = lsm
+	layer.add_child(lo)
+	ps1_rect = lo
 	# film grain and dark corners over the whole picture, under the text
 	var gr := ColorRect.new()
 	gr.set_anchors_preset(Control.PRESET_FULL_RECT)
@@ -2942,14 +3136,54 @@ func _hud() -> void:
 	gr.material = sm
 	grain_mat = sm
 	layer.add_child(gr)
-	conv_bg = ColorRect.new()
-	conv_bg.color = Color(0, 0, 0, .58)
-	conv_bg.set_anchors_preset(Control.PRESET_BOTTOM_WIDE)
-	conv_bg.offset_top = -250 * U
-	conv_bg.offset_bottom = -30 * U
+	# the conversation box: a dark framed panel with who is speaking, what they say, and your choices
+	conv_bg = PanelContainer.new()
+	var sb := StyleBoxFlat.new()
+	sb.bg_color = Color(.035, .04, .055, .92)
+	sb.border_color = Color(.74, .64, .4, .9)
+	sb.set_border_width_all(1)
+	sb.border_width_top = 2
+	sb.set_corner_radius_all(2)
+	sb.set_content_margin_all(14)
+	sb.content_margin_top = 11
+	sb.shadow_color = Color(0, 0, 0, .55)
+	sb.shadow_size = 8
+	conv_bg.add_theme_stylebox_override("panel", sb)
 	conv_bg.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	conv_bg.visible = false
 	layer.add_child(conv_bg)
+	var vb := VBoxContainer.new()
+	vb.add_theme_constant_override("separation", 7)
+	conv_bg.add_child(vb)
+	var serif := SystemFont.new()
+	serif.font_names = PackedStringArray(["Georgia", "Times New Roman"])
+	conv_name = Label.new()
+	conv_name.add_theme_font_override("font", serif)
+	conv_name.add_theme_font_size_override("font_size", 12)
+	conv_name.add_theme_color_override("font_color", Color(.82, .7, .42))
+	vb.add_child(conv_name)
+	conv_body = Label.new()
+	conv_body.custom_minimum_size = Vector2(540, 0)
+	conv_body.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	conv_body.add_theme_font_override("font", serif)
+	conv_body.add_theme_font_size_override("font_size", 15)
+	conv_body.add_theme_constant_override("line_spacing", 3)
+	conv_body.add_theme_color_override("font_color", Color(.93, .91, .85))
+	vb.add_child(conv_body)
+	var rule := ColorRect.new()
+	rule.color = Color(.74, .64, .4, .35)
+	rule.custom_minimum_size = Vector2(0, 1)
+	vb.add_child(rule)
+	conv_opts = RichTextLabel.new()
+	conv_opts.bbcode_enabled = true
+	conv_opts.fit_content = true
+	conv_opts.scroll_active = false
+	conv_opts.custom_minimum_size = Vector2(540, 0)
+	conv_opts.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	conv_opts.add_theme_font_size_override("normal_font_size", 14)
+	conv_opts.add_theme_color_override("default_color", Color(.9, .86, .74))
+	conv_opts.add_theme_constant_override("line_separation", 4)
+	vb.add_child(conv_opts)
 	prompt = _label(layer, Control.PRESET_CENTER_BOTTOM, -300, -215, 300, -185, 20)
 	prompt.add_theme_color_override("font_color", Color(1, .9, .7))
 	speech = _label(layer, Control.PRESET_CENTER_BOTTOM, -440, -180, 440, -90, 24)
@@ -2981,7 +3215,14 @@ func _hud() -> void:
 	book.add_theme_font_size_override("font_size", int(15 * U))
 	book.add_theme_color_override("font_color", Color(.9, .87, .78))
 	book_bg.add_child(book)
-	speech.text = "Leone's. A hot dog going cold in front of you. You don't know how you got here. The black dog at your feet seems to know you.\nWASD walk   Shift run   E talk   N notebook   M map   F flashlight   Q eat   G next gun"
+	life_line = _label(layer, Control.PRESET_TOP_RIGHT, -900, 16, -22, 44, 16)
+	life_line.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	life_line.autowrap_mode = TextServer.AUTOWRAP_OFF
+	fade = ColorRect.new()
+	fade.color = Color(0, 0, 0, 0)
+	fade.set_anchors_preset(Control.PRESET_FULL_RECT)
+	fade.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	layer.add_child(fade)
 
 # ---------- map screen (M) ----------
 const RNAME := ["ROUTE 202", "MAIN ST", "BLAISDELL RD", "BERRY RD", "MAPLE ST", "SANBORN RD", "ANNABESSACOOK RD", "N MAIN ST", "WILSON POND RD", "BEACH RD", "ACADEMY RD", "PLEASANT ST", "WAUGAN RD", "BLUE RD", "THOMPSON DR", "WELCH AVE", "GRAY MILL RD", "BACK ST", "NORRIS HILL RD"]
@@ -3191,21 +3432,61 @@ func _near_pickup() -> Dictionary:
 			return pk
 	return {}
 
+# things you can pick up are little models of the thing itself, set on an upturned crate so the snow doesn't bury them
 func _pickup(x: float, z: float, nm: String, say: String, take: Callable) -> void:
-	var m := MeshInstance3D.new()
-	var bx := BoxMesh.new()
-	bx.size = Vector3(.9, .12, .22)
-	m.mesh = bx
-	var mt := StandardMaterial3D.new()
-	mt.albedo_color = Color(.25, .2, .15)
-	mt.emission_enabled = true
-	mt.emission = Color(.9, .7, .3)
-	mt.emission_energy_multiplier = .6
-	m.material_override = mt
-	m.position = Vector3(x, hgt(x, z) + .5, z)
-	m.rotation = Vector3(.2, 1, .3)
-	add_child(m)
-	pickups.append({"node": m, "name": nm, "say": say, "take": take})
+	var root := Node3D.new()
+	root.position = Vector3(x, hgt(x, z), z)
+	root.rotation.y = fmod(x * 1.7 + z, TAU)
+	add_child(root)
+	var wood := Color(.36, .27, .17)
+	_box(root, Vector3(.62, .34, .42), Vector3(0, .17, 0), wood)
+	for sx: float in [-.2, 0.0, .2]:
+		_box(root, Vector3(.02, .345, .425), Vector3(sx + .1, .17, 0), wood.darkened(.35))
+	_box(root, Vector3(.66, .03, .46), Vector3(0, .345, 0), Color(.86, .88, .92))     # a skin of snow on top
+	var top := .36
+	var steel := Color(.13, .13, .15)
+	var stock := Color(.33, .19, .09)
+	var g := .1     # the faintest warmth, so it can be found after dark
+	if nm.contains(".30-30"):
+		var gun := Node3D.new()
+		gun.position = Vector3(0, top + .05, 0)
+		gun.rotation.y = .25
+		root.add_child(gun)
+		_box(gun, Vector3(.34, .1, .045), Vector3(-.36, -.012, 0), stock, g).rotation.z = -.1
+		_box(gun, Vector3(.2, .075, .042), Vector3(-.1, .01, 0), steel, g)
+		_box(gun, Vector3(.56, .028, .028), Vector3(.28, .03, 0), steel, g)
+		_box(gun, Vector3(.44, .022, .022), Vector3(.23, .003, 0), steel, g)
+		_box(gun, Vector3(.2, .05, .04), Vector3(.1, 0.0, 0), stock, g)
+		_box(gun, Vector3(.1, .012, .03), Vector3(-.12, -.05, 0), steel, g)
+		_box(root, Vector3(.1, .13, .1), Vector3(.2, top + .065, -.13), Color(.55, .1, .08), g)   # the coffee can of cartridges
+		_box(root, Vector3(.09, .012, .09), Vector3(.2, top + .135, -.13), Color(.6, .6, .62), g)
+	elif nm.contains("duck gun"):
+		var gun := Node3D.new()
+		gun.position = Vector3(0, top + .05, 0)
+		gun.rotation.y = -.3
+		root.add_child(gun)
+		_box(gun, Vector3(.3, .1, .05), Vector3(-.27, -.015, 0), stock, g).rotation.z = -.14
+		_box(gun, Vector3(.18, .085, .06), Vector3(-.05, .01, 0), steel, g)
+		for bz: float in [-.02, .02]:
+			_box(gun, Vector3(.32, .036, .036), Vector3(.2, .025, bz), steel, g)
+		_box(gun, Vector3(.16, .04, .07), Vector3(.12, -.008, 0), stock, g)
+		for k in 3:
+			_box(root, Vector3(.025, .065, .025), Vector3(.2 + k * .04, top + .033, .14), Color(.6, .1, .08), g)   # loose shells
+	elif nm.contains("bottle"):
+		var glass := [Color(.32, .19, .07), Color(.12, .3, .16), Color(.32, .19, .07)]
+		for k in 3:
+			var bp := Vector3(-.16 + k * .15, top, .03 * (k % 2))
+			_box(root, Vector3(.065, .17, .065), bp + Vector3(0, .085, 0), glass[k], g)
+			_box(root, Vector3(.03, .08, .03), bp + Vector3(0, .21, 0), glass[k], g)
+	elif nm.contains("sandwich"):
+		for k in 3:
+			var roll := _box(root, Vector3(.26, .07, .095), Vector3(-.03 + k * .02, top + .035 + (.07 if k == 2 else 0.0), -.06 + (k % 2) * .12 - (.06 if k == 2 else 0.0)), Color(.9, .88, .8), g)
+			roll.rotation.y = .2 - k * .25
+			_box(roll, Vector3(.04, .072, .097), Vector3(.04, 0, 0), Color(.7, .16, .12), g)        # the red band on the wax paper
+	else:
+		_box(root, Vector3(.15, .07, .095), Vector3(0, top + .035, 0), Color(.62, .55, .2), g).rotation.y = .3   # a box of cartridges
+		_box(root, Vector3(.152, .02, .097), Vector3(0, top + .05, 0), Color(.55, .1, .08), g).rotation.y = .3
+	pickups.append({"node": root, "name": nm, "say": say, "take": take})
 
 func _townies() -> void:
 	var mk: Dictionary = M.marks
@@ -3243,7 +3524,7 @@ func _townies() -> void:
 	mark.visible = false
 	add_child(mark)
 	# things to find
-	_pickup(float(mk.home.door[0]) - 1.2, float(mk.home.door[1]) + 1.5, ".30-30 lever-action", "A lever-action .30-30. Every camp on the pond has one. Ten cartridges in a coffee can beside it.", func():
+	_pickup(float(mk.home.door[0]) - 3.6, float(mk.home.door[1]) + 2.4, ".30-30 lever-action", "A lever-action .30-30. Every camp on the pond has one. Ten cartridges in a coffee can beside it.", func():
 		guns.append("rifle")
 		bag.rounds += 10)
 	_pickup(float(mk.dump.x) + 6, float(mk.dump.z) - 5, "sawed-off duck gun", "Somebody's grandfather's duck gun, shortened in a vice. Six shells.", func():
@@ -3273,20 +3554,37 @@ func _status() -> String:
 func _fights(dt: float) -> bool:
 	calm = max(0.0, calm - dt)
 	if fight.is_empty():
-		hp = min(100.0, hp + dt * 1.5)
+		if fed > 25.0:
+			hp = min(100.0, hp + dt * 1.5)
 		vitals.text = _status()
 		if calm > 0 or not drv.is_empty():
 			return false
 		for f in foes:
-			if f.hp > 0 and f.body.position.distance_to(player.position) < 7.0:
+			if foes_out and f.hp > 0 and f.body.position.distance_to(player.position) < 7.0:
 				_begin(f.body.position)
 				return true
 		return false
 	vitals.text = _status() + "      Energy %d" % int(en)
 	var d: Vector3 = fight[aim].body.position - player.position
 	me.rotation.y = atan2(d.x, d.z)
-	pivot.position = player.position + d * .5 + Vector3(0, 1.3, 0)
-	pivot.rotation = Vector3(-.28, atan2(d.x, d.z) + PI / 2 - .45, 0)
+	# the camera stands off to one side, far enough back to hold you and every one of them in the picture
+	var mid := player.position
+	var cnt := 1
+	for f in fight:
+		if f.hp > 0:
+			mid += f.body.position
+			cnt += 1
+	mid /= cnt
+	var far := player.position.distance_to(mid)
+	for f in fight:
+		if f.hp > 0:
+			far = max(far, f.body.position.distance_to(mid))
+	var axis := mid - player.position
+	if axis.length() < .5:
+		axis = d
+	pivot.position = pivot.position.lerp(mid + Vector3(0, 1.2, 0), min(1.0, dt * 4))
+	pivot.rotation = Vector3(-.4, lerp_angle(pivot.rotation.y, atan2(axis.x, axis.z) + PI / 2 - .3, min(1.0, dt * 3)), 0)
+	arm.spring_length = lerp(arm.spring_length, clamp(far * 1.35 + 4.5, 7.0, 26.0), min(1.0, dt * 3))
 	mark.position = fight[aim].body.position + Vector3(0, 2.3, 0)
 	return true
 
@@ -3633,10 +3931,10 @@ func _talk() -> void:
 		var pk := _near_pickup()
 		var dr := -1
 		for i in doors.size():
-			if Vector2(doors[i][0].x - player.position.x, doors[i][0].z - player.position.z).length() < 1.7 and absf(doors[i][0].y - player.position.y) < 3:
+			if Vector2(doors[i][0].x - player.position.x, doors[i][0].z - player.position.z).length() < 2.6 and absf(doors[i][0].y - player.position.y) < 3:
 				dr = i
 		var pet: bool = dog != null and dog.visible and dog.position.distance_to(player.position) < 1.5 and pk.is_empty() and c.is_empty() and dr < 0
-		prompt.text = "E   Pet Kaia" if pet else "E   Take the " + pk.name if not pk.is_empty() else (("E   Open the door" if _door_at(c).distance_to(player.position) < 1.5 else "The driver's door is on the other side") if not c.is_empty() else (("E   " + String(doors[dr][4]) if doors[dr].size() > 2 else "E   Try the door") if dr >= 0 else ""))
+		prompt.text = "E   Pet Kaia" if pet else "E   Take the " + pk.name if not pk.is_empty() else (("E   Open the door" if _door_at(c).distance_to(player.position) < 1.5 else "The driver's door is on the other side") if not c.is_empty() else (("E   " + String(doors[dr][4]) if doors[dr].size() > 2 else ("E   Go in" if DOORCONV.has(doors[dr][1]) else "E   Try the door")) if dr >= 0 else ""))
 		if _e_down():
 			if not pk.is_empty():
 				pk.take.call()
@@ -3652,6 +3950,8 @@ func _talk() -> void:
 				yaw = doors[dr][3]
 				pitch = -.1
 				speech.text = ""
+			elif dr >= 0 and DOORCONV.has(doors[dr][1]):
+				_conv_start(String(DOORCONV[doors[dr][1]]))
 			elif dr >= 0:
 				speech.text = doors[dr][1]
 			elif pet:
@@ -3691,22 +3991,27 @@ var conv: Dictionary = {}
 var goal_line: Label
 var book: Label
 var book_bg: ColorRect
-var conv_bg: ColorRect
+var conv_bg: PanelContainer
+var conv_name: Label
+var conv_body: Label
+var conv_opts: RichTextLabel
 
 func _book() -> void:
 	var open := ""
-	var t := "NOTEBOOK\n\nLOOKING FOR\n"
+	var t := "NOTEBOOK\n\n" + _date() + "\n\nTO DO\n"
 	for n in notes:
 		t += ("   ✓  " if n[2] else "   ▸  ") + String(n[1]) + "\n"
 		if not n[2] and open == "":
 			open = String(n[1])
-	if notes.is_empty():
-		t += "   Nothing yet.\n"
-	t += "\nWHAT YOU KNOW\n"
-	for k in known:
-		t += "   ·  " + String(k) + "\n"
-	if known.is_empty():
-		t += "   Nothing. Not even your name.\n"
+	var use := _oil_use()
+	t += "\nAT HOME\n"
+	t += "   ·  Money: $%.2f\n" % money
+	t += "   ·  Kerosene: %d gallons, the heater burns %d a night\n" % [int(oil), use]
+	t += "   ·  Food in your coat: %d meals\n" % int(bag.food)
+	if ups.has("windows"):
+		t += "   ·  Storm windows are up\n"
+	if ups.has("stove"):
+		t += "   ·  Wood stove in the kitchen\n"
 	t += "\nN  close"
 	if book:
 		book.text = t
@@ -3731,13 +4036,42 @@ func _effect(e: Array) -> void:
 					n[2] = true
 		"set":
 			story[e[1]] = true
+		"work":
+			clock += float(e[2]) * 60
+			money += float(e[3])
+			fed = max(0.0, fed - float(e[2]) * 5)
+			rest = max(0.0, rest - float(e[2]) * 7)
+			worked[e[1]] = day
+			_flash(1.4)
+			_effect(["done", "work"])
+		"pay":
+			money -= float(e[1])
+		"eat":
+			fed = min(100.0, fed + float(e[1]))
+			hp = min(100.0, hp + 20)
+		"food":
+			bag.food += int(e[1])
+		"cupboard":
+			bag.food -= 1
+			fed = min(100.0, fed + 40)
+		"rounds":
+			bag.rounds += int(e[1])
+		"oil":
+			oil += float(e[1])
+		"gas":
+			last_car.fuel = 100.0
+		"up":
+			ups[e[1]] = true
+			_effect(["done", e[1]])
+		"sleep":
+			_sleep(false)
 	_book()
 
 func _conv_start(id: String) -> bool:
 	var n := _conv_nodes(id)
 	if n.is_empty() or not fight.is_empty():
 		return false
-	conv = {"n": n, "at": "start"}
+	conv = {"n": n, "at": "start", "id": id}
 	player.velocity = Vector3.ZERO
 	me.get_meta("ap").play("m/idle", .3)
 	# turn to whoever is talking, and bring the camera round over your shoulder to look at them
@@ -3757,22 +4091,40 @@ func _conv_start(id: String) -> bool:
 
 func _conv_show() -> void:
 	var node: Dictionary = conv.n[conv.at]
-	speech.text = node.say
+	var say := String(node.say)
+	# "Dot:  Morning, hon." puts DOT on the name line; plain description has no name
+	var who := ""
+	var cut := say.find(":  ")
+	if cut > 0 and cut < 26 and not say.left(cut).contains("\n") and not say.left(cut).contains("."):
+		who = say.left(cut)
+		say = say.substr(cut + 3)
+	conv_name.text = who.to_upper()
+	conv_name.visible = who != ""
+	conv_body.text = say
 	var m := ""
 	var i := 1
 	for o in node.opts:
-		m += "%d   %s\n" % [i, o[0]]
+		m += "[color=#d1b36a]%d[/color]    %s\n" % [i, String(o[0]).replace("  (", "  [color=#8f8a7c]("). replace(")", ")[/color]") if String(o[0]).contains("  (") else String(o[0])]
 		i += 1
-	menu.text = m.strip_edges()
+	conv_opts.text = m.strip_edges()
+	speech.text = ""
+	menu.text = ""
 	prompt.text = ""
+	_conv_place()
+	await get_tree().process_frame
+	_conv_place()
+	await get_tree().process_frame
+	_conv_place()
+
+func _conv_place() -> void:
+	conv_bg.reset_size()
+	conv_bg.set_anchors_and_offsets_preset(Control.PRESET_CENTER_BOTTOM, Control.PRESET_MODE_MINSIZE, 20)
 
 func _conv_pick(i: int) -> void:
 	var node: Dictionary = conv.n[conv.at]
 	if i >= node.opts.size():
 		return
 	var o: Array = node.opts[i]
-	for k in range(2, o.size()):
-		_effect(o[k])
 	if String(o[1]) == "end":
 		conv = {}
 		speech.text = ""
@@ -3780,79 +4132,287 @@ func _conv_pick(i: int) -> void:
 		conv_bg.visible = false
 		speech.offset_top = -180 * U; speech.offset_bottom = -90 * U
 		speech.vertical_alignment = VERTICAL_ALIGNMENT_TOP
+		for k in range(2, o.size()):
+			_effect(o[k])
 	else:
+		for k in range(2, o.size()):
+			_effect(o[k])
+		conv.n = _conv_nodes(String(conv.id))
 		conv.at = o[1]
 		_conv_show()
 
-# what each person has to say the first time; after that they fall back on their ordinary lines
+# something with a price: if you can't cover it, the choice leads to "not enough"
+func _opt(label: String, cost: float, to: String, effects: Array) -> Array:
+	if money < cost:
+		return [label, "short"]
+	var o: Array = [label, to, ["pay", cost]]
+	o.append_array(effects)
+	return o
+
+const GOSSIP := ["Plow crews say it's the most snow before Christmas since '69.", "They lit the tree at Cumston Hall early this year. Go and look at it.", "Ice is in on Cochnewagon already. Don't you go out on it yet.", "Annese was in. Says there's people walking about at night he doesn't know. In Monmouth. Imagine.", "The Academy's closed till the roads are clear. Kids are thrilled.", "Somebody left a pie on my step with no note. It was good, too."]
+
+# what people offer you today; rebuilt each step, because it depends on the time, your money and what you've done
 func _conv_nodes(id: String) -> Dictionary:
-	if story.has(id):
-		return {}
+	var hr := clock / 60.0
+	var short := {"say": "You count what you have. Not enough.", "opts": [["(Never mind.)", "start"]]}
 	match id:
 		"dot":
+			var o: Array = []
+			if int(worked.get("dot", 0)) != day and hr >= 6 and hr < 19:
+				o.append(["Work the counter  (4 hours, $22)", "w", ["work", "dot", 4.0, 22.0]])
+			o.append(_opt("Hot dog and a coffee  ($2.25)", 2.25, "ate", [["eat", 50.0]]))
+			o.append(["Anything going on?", "talk"])
+			o.append(["(Leave.)", "end"])
+			var hello := "Morning, hon. Coffee's on." if hr < 11 else ("Afternoon, hon." if hr < 17 else "You're out late. Kitchen's still warm.")
 			return {
-				"start": {"say": "Dot:  You alright, hon? You've been looking at that hot dog for twenty minutes.", "opts": [["Where am I?", "where"], ["Do you know me?", "knowme"], ["(Say nothing.)", "quiet"]]},
-				"where": {"say": "Dot:  Leone's. Main Street, Monmouth. Maine, if you need it all the way out. You walked in out of the snow about an hour ago and sat down like you'd been coming here for years.", "opts": [["I don't remember that.", "pockets"]]},
-				"knowme": {"say": "Dot:  Never seen you before today. The dog, though. I feel like I've seen the dog.", "opts": [["What's her name?", "dogname"], ["I don't remember coming in.", "pockets"]]},
-				"dogname": {"say": "You turn the tag on her collar to the light. KAIA. Under it, stamped small: 264.\nDot:  There you go. She knows who she is, anyway.", "opts": [["I don't know who I am.", "pockets", ["know", "The dog's tag reads KAIA, and under it the number 264."]]]},
-				"quiet": {"say": "Dot:  That bad, huh. Check your pockets, hon. A man doesn't know his own name, he starts with his pockets.", "opts": [["(Check your coat pockets.)", "pk"]]},
-				"pockets": {"say": "Dot:  Then start with your pockets. That's what the Chief would tell you, and he's right next door if you'd rather hear it from him.", "opts": [["(Check your coat pockets.)", "pk"]]},
-				"pk": {"say": "Left pocket: a brass key on a ring, a paper tag torn off it.\nRight pocket: a matchbook, KWIK SHOP · KENNEBEC GAS, a phone number inked inside the cover in a hand you don't know.\nInside pocket: a pink receipt, MONMOUTH POLICE DEPT · PROPERTY HELD, dated yesterday.\nNo wallet.", "opts": [
-					["Show Dot the receipt.", "rec", ["know", "You carry a brass key with the tag torn off."], ["know", "A Kwik Shop matchbook with a phone number written inside. Not your handwriting."], ["know", "A police property receipt dated yesterday. So yesterday you were here, and talking."], ["goal", "chief", "Ask at the police station what they are holding for you"], ["goal", "kwik", "Ask at the Kwik Shop about the matchbook"], ["goal", "key", "Find the door the brass key opens"]],
-					["Put it all back and get up.", "bye", ["know", "You carry a brass key with the tag torn off."], ["know", "A Kwik Shop matchbook with a phone number written inside. Not your handwriting."], ["know", "A police property receipt dated yesterday. So yesterday you were here, and talking."], ["goal", "chief", "Ask at the police station what they are holding for you"], ["goal", "kwik", "Ask at the Kwik Shop about the matchbook"], ["goal", "key", "Find the door the brass key opens"]]]},
-				"rec": {"say": "Dot:  Dated yesterday. So you were here yesterday, on your feet, talking to Annese. He's next door. White building, two garage doors. He'll be in. He's always in.", "opts": [["Thanks.", "bye"]]},
-				"bye": {"say": "Dot:  Hot dog's on the house. Take the dog out before she eats my floor. And hon, be back in before the light quits.", "opts": [["(Get up.)", "end", ["set", "dot"]]]},
-			}
-		"chief":
-			return {
-				"start": {"say": "Chief Annese:  You again. Sit. No, stand, you'll drip on the chair.", "opts": [["You know me?", "c1"], ["(Put the pink receipt on his desk.)", "c2"]]},
-				"c1": {"say": "Chief Annese:  I know you came in yesterday at four with no name, no wallet and a dog. I know you walked back out before I finished the form. That's all anybody knows.", "opts": [["(Put the pink receipt on his desk.)", "c2"]]},
-				"c2": {"say": "He takes a manila envelope out of the drawer and keeps his hand on it.\nChief Annese:  A wallet. Came off the ice at Center Beach yesterday morning. Empty, but for a photograph. I'm holding it till I know whose it is.", "opts": [["It's mine.", "c3"], ["What's the photograph?", "c4"]]},
-				"c3": {"say": "Chief Annese:  Then tell me the name on the library card that was in it.\nYou open your mouth. Nothing is there.\nChief Annese:  No. Thought not.", "opts": [["What's the photograph?", "c4"]]},
-				"c4": {"say": "Chief Annese:  A house. White farmhouse, snow on the roof, number on the post says 264. There's a 264 on Academy Road. Been empty two winters. Somebody pays the taxes in cash.", "opts": [["Can I have it?", "c5", ["know", "A wallet was found on the ice at Center Beach. In it, one photograph: a white farmhouse, number 264."], ["know", "264 Academy Road has stood empty two winters. Somebody pays its taxes in cash."], ["done", "chief"], ["goal", "key", "Go to 264 Academy Road: north on Main, left at the blinking light"]]]},
-				"c5": {"say": "Chief Annese:  Come back with a name and you can have it. And don't go up Academy Road on foot in the dark. Take a car. Half this town leaves the keys in.", "opts": [["(Leave.)", "end", ["set", "chief"]]]},
+				"start": {"say": "Dot:  " + hello, "opts": o},
+				"w": {"say": "Four hours of eggs, coffee and plow crews stamping snow off their boots.\nDot counts eighteen dollars out of the register. Four more in tips is already in your apron.", "opts": [["(Hang up the apron.)", "start"]]},
+				"ate": {"say": "A hot dog in a steamed roll, and coffee that has been on since five. It's exactly right.", "opts": [["(Finish up.)", "start"]]},
+				"talk": {"say": "Dot:  " + GOSSIP[day % GOSSIP.size()], "opts": [["Huh.", "start"]]},
+				"short": short,
 			}
 		"kwik":
+			var o: Array = []
+			if int(worked.get("kwik", 0)) != day and hr >= 7 and hr < 21:
+				o.append(["Stock shelves and shovel the pumps  (3 hours, $13)", "w", ["work", "kwik", 3.0, 13.0]])
+			o.append(_opt("Groceries, three meals  ($6)", 6.0, "got", [["food", 3]]))
+			o.append(_opt("Kerosene, five gallons  ($6)", 6.0, "got", [["oil", 5.0]]))
+			var hint := ""
+			if not last_car.is_empty() and float(last_car.fuel) < 95.0:
+				var cp: Vector3 = last_car.body.global_position
+				if Vector2(cp.x - float(M.marks.kwik.x), cp.z - float(M.marks.kwik.z)).length() < 45.0:
+					o.append(_opt("Fill the tank  ($%.2f)" % ((100.0 - float(last_car.fuel)) * .11), (100.0 - float(last_car.fuel)) * .11, "gas", [["gas"]]))
+				elif float(last_car.fuel) < 50.0:
+					hint = " Bring the car round to the pumps if you want gas."
+			o.append(["(Leave.)", "end"])
 			return {
-				"start": {"say": "You put the matchbook on the counter.\nClerk:  That's ours. That's my writing inside, too.", "opts": [["Whose number is it?", "k1"]]},
-				"k1": {"say": "Clerk:  Pay phone out front. You asked me for it last night. Said somebody was going to call you on it at six.", "opts": [["Did they?", "k2"]]},
-				"k2": {"say": "Clerk:  It rang at six. You were stood right there looking at it. You let it ring out. Then you walked north up Academy Road, and you left the dog tied to my ice chest.", "opts": [["What time is it now?", "k3", ["know", "Last night the Kwik Shop pay phone rang for you at six. You let it ring. Then you walked up Academy Road without the dog."], ["done", "kwik"]]]},
-				"k3": {"say": "Clerk:  Clock says ten to. It's said ten to all day.", "opts": [["(Leave.)", "end", ["set", "kwik"]]]},
+				"start": {"say": "Clerk:  Coffee's fresh." + hint, "opts": o},
+				"w": {"say": "Three hours. Milk rotated, the cooler stocked, the pumps shovelled out twice.\nHe pays you thirteen dollars out of the till.", "opts": [["(Done.)", "start"]]},
+				"got": {"say": "Clerk:  There you go. Mind the step, it's glare ice.", "opts": [["Thanks.", "start"]]},
+				"gas": {"say": "You pump it yourself with your hood up. The numbers roll over slow in the cold.", "opts": [["(Go back in and pay.)", "start"]]},
+				"short": short,
+			}
+		"chief":
+			var o: Array = []
+			if int(worked.get("chief", 0)) != day and hr >= 7 and hr < 20:
+				o.append(["Shovel the station walk  (1 hour, $6)", "w", ["work", "chief", 1.0, 6.0]])
+			o.append(["Quiet night?", "talk"])
+			o.append(["(Leave.)", "end"])
+			return {
+				"start": {"say": "Chief Annese:  Walk needs shovelling and I've a bad shoulder. Six dollars, any day you want it." if int(worked.get("chief", 0)) != day else "Chief Annese:  Walk looks good. Come by tomorrow, it'll all be back.", "opts": o},
+				"w": {"say": "An hour with the station's shovel. The walk is clear down to the tar, and both garage doors.\nHe hands you six dollars and looks at the sky.", "opts": [["(Hand back the shovel.)", "start"]]},
+				"talk": {"say": "Chief Annese:  Stay in after ten. There's people about at night lately that I don't know, and I know everybody. They don't answer when you speak to them.", "opts": [["I'll keep the door locked.", "start"]]},
+			}
+		"store":
+			if hr < 8 or hr >= 18:
+				return {"start": {"say": "Monmouth General Store. Dark inside. The card in the door says OPEN 8 TO 6.", "opts": [["(Leave.)", "end"]]}}
+			var o: Array = []
+			if not ups.has("windows"):
+				o.append(_opt("Storm windows for the house  ($60)", 60.0, "win", [["up", "windows"]]))
+			if not ups.has("stove"):
+				o.append(_opt("Wood stove and a cord of wood, delivered  ($140)", 140.0, "stv", [["up", "stove"]]))
+			o.append(_opt(".38 cartridges, box of twelve  ($9)", 9.0, "amm", [["rounds", 12]]))
+			o.append(["(Leave.)", "end"])
+			return {
+				"start": {"say": "The bell on the door. Wool socks, bait, stove pipe, penny candy. Ed looks up from the paper.\nEd:  What do you need?", "opts": o},
+				"win": {"say": "Ed:  I'll have the boy bring them up this afternoon. You'll burn a gallon less a night, I'd say.", "opts": [["Thanks, Ed.", "start"]]},
+				"stv": {"say": "Ed:  Good stove, that. With the wood stacked by the door you'll hardly touch the kerosene.", "opts": [["Thanks, Ed.", "start"]]},
+				"amm": {"say": "Ed puts the box on the counter and doesn't ask.", "opts": [["Thanks, Ed.", "start"]]},
+				"short": short,
+			}
+		"home":
+			var o: Array = []
+			var can := hr >= 17 or rest < 50
+			if can:
+				o.append(["Go to bed", "end", ["sleep"]])
+			if bag.food > 0 and fed < 90:
+				o.append(["Eat supper  (uses 1 meal, you have %d)" % int(bag.food), "eat", ["cupboard"]])
+			o.append(["(Go back out.)", "end"])
+			var use := _oil_use()
+			var tank := "Kerosene: %d gallons. The heater burns %d a night." % [int(oil), use]
+			if oil < use:
+				tank += " Not enough for tonight."
+			return {
+				"start": {"say": "264 Academy Road. Kaia goes straight to her spot by the heater.\n" + tank + ("" if can else "\nToo early to sleep."), "opts": o},
+				"eat": {"say": "Supper at the kitchen table, with the radio on low for the forecast. More snow.", "opts": [["(Wash up.)", "start"]]},
 			}
 	return {}
 
-# story test: godot --path godot -- story <folder>   (plays the three first conversations and the street moment)
-func _storytest(dir: String) -> void:
+# ---------- small-town life: the clock, money, food, sleep ----------
+var day := 1             # day 1 is Monday, December 13, 1993
+var clock := 420.0       # minutes since midnight; runs past 24 hours until you sleep
+var money := 23.0
+var fed := 70.0
+var rest := 100.0
+var oil := 10.0          # gallons of kerosene in the tank at home
+var ups := {}            # what you've bought for the house
+var worked := {}         # job -> the day you last did it
+var last_car: Dictionary = {}
+var foes_out := true     # Townies are only about at night
+var warned := {}
+var life_line: Label
+var fade: ColorRect
+const DOORCONV := {"264 Academy Road. Home.": "home", "Monmouth General Store.": "store"}
+const RATE := 1.2        # game minutes per real second: a waking day is about a quarter of an hour
+
+func _life_start() -> void:
+	notes = [["work", "Earn some money: Dot at Leone's and the Kwik Shop clerk both have work", false], ["oil", "Keep kerosene in the tank at home (Kwik Shop sells it)", false], ["windows", "Storm windows for the house: $60 at the General Store", false], ["stove", "A wood stove: $140 at the General Store", false]]
+	speech.text = "Monday, December 13, 1993. Snow since Friday and more coming. The cupboard is close to empty and the kerosene is low.\nWASD walk   Shift run   E talk, doors, cars   N notebook   M map   Q eat   F flashlight"
+	_book()
+
+func _oil_use() -> int:
+	return 1 if ups.has("stove") else (3 if ups.has("windows") else 4)
+
+func _date(brief := false) -> String:
+	var wd: String = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"][(day - 1) % 7]
+	var d := 12 + day
+	var mon := "December"
+	if d > 31:
+		d -= 31
+		mon = "January"
+	return "%s %s %d" % [wd.left(3), mon.left(3), d] if brief else "%s, %s %d" % [wd, mon, d]
+
+func _time() -> String:
+	var h := int(clock / 60.0) % 24
+	return "%d:%02d %s" % [12 if h % 12 == 0 else h % 12, int(clock) % 60, "am" if h < 12 else "pm"]
+
+func _daylight() -> float:
+	var h := fmod(clock / 60.0, 24.0)
+	var K := [[0.0, 0.0], [6.0, 0.0], [7.5, 1.0], [15.0, 1.0], [16.3, .25], [17.5, 0.0], [24.0, 0.0]]
+	for i in K.size() - 1:
+		if h <= float(K[i + 1][0]):
+			return lerp(float(K[i][1]), float(K[i + 1][1]), (h - float(K[i][0])) / (float(K[i + 1][0]) - float(K[i][0])))
+	return 0.0
+
+func _night() -> bool:
+	var h := fmod(clock / 60.0, 24.0)
+	return h >= 21.5 or h < 5.5
+
+func _flash(t: float) -> void:
+	fade.color = Color(0, 0, 0, 1)
+	create_tween().tween_property(fade, "color", Color(0, 0, 0, 0), t).set_delay(.35)
+
+func _life(dt: float) -> void:
+	clock += dt * RATE
+	var hrs := dt * RATE / 60.0
+	fed = max(0.0, fed - hrs * 5.0)
+	rest = max(0.0, rest - hrs * 5.5)
+	if fed <= 0.0:
+		hp = max(5.0, hp - dt * .5)
+	var night := _night()
+	if night != foes_out:
+		foes_out = night
+		for f in foes:
+			if f.hp > 0:
+				f.body.visible = night
+				f.body.get_child(0).set_deferred("disabled", not night)
+	if fed < 25.0 and int(warned.get("fed", 0)) != day:
+		warned["fed"] = day
+		speech.text = "You're hungry. Leone's, or something out of your coat (Q)."
+	if rest < 20.0 and int(warned.get("rest", 0)) != day:
+		warned["rest"] = day
+		speech.text = "You're dead on your feet. Time to go home."
+	if (clock >= 26 * 60 or rest <= 0.0) and drv.is_empty() and board.is_empty() and fight.is_empty():
+		_sleep(true)
+	life_line.text = "%s   %s      $%.2f      Fed %d   Rest %d" % [_date(true), _time(), money, int(fed), int(rest)]
+
+# the night goes by: the heater burns kerosene, and you wake on your own doorstep the next morning
+func _sleep(passed_out: bool) -> void:
+	_flash(2.2)
+	var use := _oil_use()
+	var warm := oil >= use
+	oil = max(0.0, oil - use)
+	day += 1
+	clock = (10.0 if passed_out else 6.5) * 60
+	rest = (100.0 if warm else 60.0) - (25.0 if passed_out else 0.0)
+	fed = max(8.0, fed - 22.0)
+	if not warm:
+		hp = max(20.0, hp - 20)
+	player.position = start
+	player.velocity = Vector3.ZERO
+	if dog:
+		dog.position = start + Vector3(.9, 0, .5)
+	var how := "You don't remember getting home. You slept in your coat." if passed_out else "Kaia wakes you before the alarm does."
+	if not warm:
+		how += " The heater ran dry in the night and the house is bitter cold."
+	speech.text = "%s. %s" % [_date(), how]
+	_book()
+	_save()
+
+func _save() -> void:
+	if testing:
+		return
+	var f := FileAccess.open("user://life.json", FileAccess.WRITE)
+	if f:
+		f.store_string(JSON.stringify({"day": day, "clock": clock, "money": money, "fed": fed, "rest": rest, "oil": oil, "hp": hp, "bag": bag, "ups": ups, "notes": notes}))
+
+func _load() -> void:
+	if not FileAccess.file_exists("user://life.json"):
+		return
+	var d: Variant = JSON.parse_string(FileAccess.get_file_as_string("user://life.json"))
+	if not d is Dictionary:
+		return
+	day = int(d.day); clock = float(d.clock); money = float(d.money); fed = float(d.fed); rest = float(d.rest); oil = float(d.oil); hp = float(d.hp)
+	for k in d.bag:
+		bag[k] = int(d.bag[k])
+	ups = d.ups
+	notes = d.notes
+	speech.text = "%s. Home." % _date()
+	_book()
+
+# life test: godot --path godot -- life <folder>   (works a shift, shops, sleeps, and takes pictures by day, at dusk and at night)
+func _lifetest(dir: String) -> void:
+	get_window().always_on_top = true     # a covered window stops drawing, and the pictures never come
 	calm = 1e9
 	await _wait(1.5)
-	for id in ["dot", "chief", "kwik"]:
-		var ok := _conv_start(id)
-		var steps := 0
-		var shot := false
-		while not conv.is_empty() and steps < 20:
-			if not shot and (steps == 0 or String(conv.at) == "pk"):
-				await _wait(.3)
-				await RenderingServer.frame_post_draw
-				get_viewport().get_texture().get_image().save_jpg("%s/conv_%s_%d.jpg" % [dir, id, steps], .88)
-				shot = steps > 0
-			_conv_pick(0)
-			steps += 1
-		print("STORY %s: started %s, %d steps, done %s, again %s" % [id, ok, steps, story.has(id), not _conv_nodes(id).is_empty()])
-	print("STORY goals ", notes)
-	print("STORY known ", known.size())
+	clock = 7 * 60.0
+	print("LIFE start %s %s at %s, home door %s" % [_date(), _time(), player.position, M.marks.home.door])
+	for step in [["dot", [0, 0, 0, 0]], ["kwik", [0, 0, 0, 0, 1, 0]], ["chief", [0, 0]], ["store", [2, 0]]]:
+		var ok := _conv_start(step[0])
+		var first: String = conv_opts.get_parsed_text().replace("\n", " | ")
+		for pk: int in step[1]:
+			if not conv.is_empty():
+				_conv_pick(pk)
+		if step[0] == "dot":
+			await _wait(2.4)
+			await RenderingServer.frame_post_draw
+			get_viewport().get_texture().get_image().save_jpg(dir + "/conv.jpg", .88)
+		var left := 0
+		while not conv.is_empty() and left < 8:
+			_conv_pick(conv.n[conv.at].opts.size() - 1)
+			left += 1
+		print("LIFE %s: started %s, menu [%s] -> %s $%.2f fed %d rest %d food %d oil %d rounds %d" % [step[0], ok, first, _time(), money, int(fed), int(rest), int(bag.food), int(oil), int(bag.rounds)])
+	print("LIFE worked ", worked, " notes ", notes)
+	# can you get up to your own front door?
+	player.position = start
+	await _wait(.5)
+	auto = Vector3(1, 0, 0)
+	await _wait(3.0)
+	auto = Vector3.ZERO
+	var hd: Array = M.marks.home.door
+	print("LIFE porch: from %s to %s, %.1f m from the door (reach is 2.6), prompt [%s]" % [start, player.position, Vector2(player.position.x - float(hd[0]), player.position.z - float(hd[1])).length(), prompt.text])
+	await RenderingServer.frame_post_draw
+	get_viewport().get_texture().get_image().save_jpg(dir + "/porch.jpg", .88)
+	_life(1.0)
+	print("LIFE line: ", life_line.text, " | goal: ", goal_line.text)
+	player.position = start
+	for shot in [["day", 12.0], ["dusk", 16.3], ["night", 23.0]]:
+		clock = float(shot[1]) * 60
+		_life(0.0)
+		await _wait(2.5)
+		await RenderingServer.frame_post_draw
+		get_viewport().get_texture().get_image().save_jpg("%s/home_%s.jpg" % [dir, shot[0]], .88)
+		print("LIFE %s: daylight %.2f townies out %s" % [shot[0], _daylight(), foes_out])
+	clock = 18 * 60.0
+	_conv_start("home")
+	var hm: String = conv_opts.get_parsed_text().replace("\n", " | ")
+	_conv_pick(0)
+	print("LIFE home: menu [%s] -> %s %s, oil %d rest %d, conv closed %s | %s" % [hm, _date(), _time(), int(oil), int(rest), conv.is_empty(), speech.text.left(60)])
 	_book()
 	book_bg.visible = true
-	await _wait(.3)
+	await _wait(2.6)
 	await RenderingServer.frame_post_draw
 	get_viewport().get_texture().get_image().save_jpg(dir + "/notebook.jpg", .88)
-	book_bg.visible = false
-	var lx := float(M.marks.leones[0]); var lz := float(M.marks.leones[1])
-	player.position = Vector3(lx + 12, hgt(lx + 12, lz - 70) + .5, lz - 70)
-	yaw = PI
-	await _wait(1.0)
-	print("STORY light out ", story.has("light"), " | ", speech.text.left(50))
-	await RenderingServer.frame_post_draw
-	get_viewport().get_texture().get_image().save_jpg(dir + "/light.jpg", .88)
 	get_tree().quit()
 
 # things that happen once, when you reach a place
@@ -3896,9 +4456,9 @@ func _player() -> void:
 	cam.fov = 58
 	cam.far = 170
 	arm.add_child(cam)
-	# inside Leone's, by the counter
-	var at: Array = M.marks.leones
-	start = Vector3(float(at[0]) - 9.9, hgt(at[0], at[1]) + .6, float(at[1]) + .85)   # on your feet at your stool
+	# on your own doorstep on Academy Road
+	var at: Array = M.marks.home.door
+	start = Vector3(float(at[0]) - 2.2, hgt(float(at[0]) - 2.2, at[1]) + .3, float(at[1]))
 	player.position = start
 	yaw = PI / 2 - .45       # looking over your own shoulder at the counter
 	pitch = -.12
@@ -3933,7 +4493,7 @@ func _unhandled_input(e: InputEvent) -> void:
 				_show()
 	elif e is InputEventKey and e.pressed and not e.echo and not conv.is_empty():
 		var pick: int = e.physical_keycode - KEY_1
-		if pick >= 0 and pick < 4:
+		if pick >= 0 and pick < 6:
 			_conv_pick(pick)
 	elif e is InputEventKey and e.pressed and not e.echo and e.physical_keycode == KEY_N:
 		_book()
@@ -3944,10 +4504,11 @@ func _unhandled_input(e: InputEvent) -> void:
 	elif e is InputEventKey and e.pressed and not e.echo and e.physical_keycode == KEY_G:
 		gun = (gun + 1) % guns.size()
 	elif e is InputEventKey and e.pressed and not e.echo and e.physical_keycode == KEY_Q:
-		if bag.food > 0 and hp < 100:
+		if bag.food > 0 and (hp < 100 or fed < 85):
 			bag.food -= 1
 			hp = min(100.0, hp + 30)
-			speech.text = "A cold hot dog out of your coat pocket. It helps."
+			fed = min(100.0, fed + 40)
+			speech.text = "A cold Italian out of your coat pocket. It helps."
 		else:
 			speech.text = "Nothing left to eat." if bag.food < 1 else "You're not hungry."
 	elif e is InputEventKey and e.pressed and not e.echo and e.physical_keycode == KEY_M:
@@ -3969,6 +4530,8 @@ func _physics_process(dt: float) -> void:
 	if not conv.is_empty():
 		return                   # you stand still while somebody is talking to you
 	_beats()
+	if not testing:
+		_life(dt)
 	if chart.visible:
 		chart.queue_redraw()
 	_dog(dt)
@@ -3996,7 +4559,14 @@ func _physics_process(dt: float) -> void:
 	var run := Input.is_physical_key_pressed(KEY_SHIFT)
 	if auto != Vector3.ZERO:
 		v = auto.rotated(Vector3.UP, -yaw)
-	v = v.normalized().rotated(Vector3.UP, yaw) * (5.2 if run else 1.8)
+	# a body has weight: it takes a moment to get going and a moment to stop, and deep snow off the tar is slower
+	var deep: bool = player.position.y > -40 and _road_gap(player.position.x, player.position.z) > 1.0 and not _paved(player.position.x, player.position.z)
+	var want_v := v.normalized().rotated(Vector3.UP, yaw) * (4.4 if run else 1.55) * (.86 if deep else 1.0)
+	if auto != Vector3.ZERO:
+		gait = want_v
+	else:
+		gait = gait.move_toward(want_v, (11.0 if want_v.length() < gait.length() else (7.5 if run else 5.0)) * dt)
+	v = gait
 	player.velocity = Vector3(v.x, player.velocity.y - 14 * dt, v.z)
 	# step over kerbs, door sills and porch steps instead of stopping dead against them
 	if v.length() > .2 and player.is_on_floor():
@@ -4009,11 +4579,11 @@ func _physics_process(dt: float) -> void:
 	var want := "m/idle"
 	if v.length() > .2:
 		facing = atan2(v.x, v.z)
-		want = "m/run" if run else "m/walk"
+		want = "m/run" if v.length() > 2.6 else "m/walk"
 	if ap.current_animation != want:
 		ap.play(want, .2)
 	ap.speed_scale = v.length() / pace[want.substr(2)] if pace.get(want.substr(2), 0.0) > .3 else 1.0
-	me.rotation.y = lerp_angle(me.rotation.y, facing, min(1.0, dt * 10))
+	me.rotation.y = lerp_angle(me.rotation.y, facing, min(1.0, dt * 6.5))
 	me.position.y = lerp(me.position.y, .08 if player.position.y > -40 and (_road_gap(player.position.x, player.position.z) < .3 or _paved(player.position.x, player.position.z)) else 0.0, min(1.0, dt * 8))
 	pivot.position = player.position + Vector3(0, 1.5, 0)
 	pivot.rotation = Vector3(pitch, yaw, 0)
@@ -4023,6 +4593,7 @@ func _physics_process(dt: float) -> void:
 
 # walking test: godot --path godot -- walk   (walks across roads and lots and reports where it got stuck)
 var auto := Vector3.ZERO
+var gait := Vector3.ZERO   # how you are actually moving, which lags behind the keys
 func _walktest() -> void:
 	get_window().always_on_top = true
 	Engine.physics_ticks_per_second = 480   # same 1/60 s steps, eight times as many a second
@@ -4054,7 +4625,7 @@ func _walktest() -> void:
 		auto = Vector3(b.x - a.x, 0, b.z - a.z).normalized()
 		var need := Vector2(b.x - a.x, b.z - a.z).length()
 		var t := 0.0
-		while t < need / 1.8 + 2 and Vector2(player.position.x - a.x, player.position.z - a.z).length() < need:
+		while t < need / 1.25 + 2 and Vector2(player.position.x - a.x, player.position.z - a.z).length() < need:
 			await get_tree().physics_frame
 			t += 1.0 / 60
 		var went := Vector2(player.position.x - a.x, player.position.z - a.z).length()
@@ -4068,6 +4639,11 @@ func _shoot(dir: String) -> void:
 	var L: Array = M.marks.leones
 	var lx := float(L[0]); var lz := float(L[1])
 	var views := [
+		["welcome", Vector3(float(M.roads[1].P[12][0]) + 1.5, 1.9, float(M.roads[1].P[12][1]) + 1.5), Vector3(float(M.roads[1].P[14][0]) + 8.5, 3.0, float(M.roads[1].P[14][1]))],
+		["walks", Vector3(-598, 6.0, 284), Vector3(-618, .5, 262)],
+		["item_gun", Vector3(float(M.marks.home.door[0]) - 5.0, hgt(M.marks.home.door[0], M.marks.home.door[1]) + 1.0, float(M.marks.home.door[1]) + 3.4), Vector3(float(M.marks.home.door[0]) - 3.6, hgt(M.marks.home.door[0], M.marks.home.door[1]) + .4, float(M.marks.home.door[1]) + 2.4)],
+		["item_food", Vector3(float(M.marks.kwik.x) + 5.2, hgt(M.marks.kwik.x, M.marks.kwik.z) + 1.1, float(M.marks.kwik.z) + 6.6), Vector3(float(M.marks.kwik.x) + 6.5, hgt(M.marks.kwik.x, M.marks.kwik.z) + .35, float(M.marks.kwik.z) + 5.6)],
+		["homefront", Vector3(float(M.marks.home.door[0]) - 14, 3.2, float(M.marks.home.door[1]) + 9), Vector3(float(M.marks.home.door[0]), 2.0, float(M.marks.home.door[1]))],
 		["main_south", Vector3(lx + 16, 2.0, lz - 45), Vector3(lx + 12, 1.5, lz + 10)],
 		["leones", Vector3(lx + 24, 1.8, lz + 14), Vector3(lx - 2, 2.0, lz)],
 		["inside", Vector3(lx - 1.5, 1.6, lz + 3.5), Vector3(lx - 9, 1.2, lz - 1)],
@@ -4126,7 +4702,7 @@ func _shoot(dir: String) -> void:
 	add_child(cam)
 	var only := OS.get_cmdline_user_args()
 	for s in views:
-		if only.size() > 2 and not String(s[0]).begins_with(only[2]):
+		if only.size() > 2 and not Array(String(only[2]).split(",")).any(func(pre): return String(s[0]).begins_with(pre)):
 			continue
 		var p: Vector3 = s[1]
 		var t: Vector3 = s[2]

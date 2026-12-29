@@ -29,7 +29,11 @@ Changes: rescaled, grass and roof turned to snow, lamps given real lights, some 
 - Kaia the dog: "Dog_GermanShepard_01" from the same library, MIT licence, © Microsoft. Coat repainted black, tan and white (`tools/kaia_tex.gd`); leg, neck and tail motion is done in code.
 
 ## Cars
-- Parked cars (sedan, pickup, van): see `../assets/CARS-CREDITS.md` for authors and licences.
+- All cars in town: "PSX Style Cars" by GGBotNet, CC0. https://opengameart.org/content/psx-style-cars
+- The earlier car models are still in `assets/cars` but no longer used; see `../assets/CARS-CREDITS.md`.
+
+## Props
+- Dumpster, pallets, bench: "Retro Urban Kit" by Kenney (www.kenney.nl), CC0. https://opengameart.org/content/retro-urban-kit
 
 ## Sky
 

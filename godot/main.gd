@@ -992,11 +992,44 @@ func _downtown() -> void:
 	for dz: float in [5.2, 8.0, 13.6, -6.0, -11.6]:
 		M.parked.append([float(mk.leones[0]) + 1.2, float(mk.leones[1]) + dz, PI if ln % 2 == 0 else 0.0, lcol[ln]])
 		ln += 1
+	# the far end of Leone's lot: the dumpster and a stack of pallets
+	var lx := float(mk.leones[0]) + 1.2
+	var lz := float(mk.leones[1]) - 16.5
+	_prop("detail-dumpster-closed", lx, lz, PI / 2, 2.1)
+	_prop("pallet", lx + 2.4, lz + .2, .3, 1.2)
+	_prop("pallet", lx + 2.5, lz + .1, 1.1, 1.2, false)
 	_lot(Vector2(float(mk.fire[0]) + 7.5, float(mk.fire[1])), PI / 2, 20.0, false)
 	_lot(Vector2(float(mk.kwik.x), float(mk.kwik.z) + 4.3), 0.0, 30.0, false, 40.0)
 	_lot(Vector2(float(mk.kwik.x) + 7.6, float(mk.kwik.z)), PI / 2, 14.0, false, 40.0)
 	_lot(Vector2(-672.0 - 9.5, 261.6), -PI / 2, 7.0, false, 60.0)
 	_lot(Vector2(float(mk.cumston[0]) - 9.0, float(mk.cumston[1])), -PI / 2, 6.0, false, 40.0)
+
+# a ready-made prop set on the ground, `wide` metres across its longest side, with a simple box to bump into
+func _prop(file: String, x: float, z: float, ry: float, wide: float, solid := true) -> void:
+	var n: Node3D = load("res://assets/psx/props/%s.glb" % file).instantiate()
+	var hold := Node3D.new()
+	hold.add_child(n)
+	add_child(hold)
+	var bb := AABB(); var first := true
+	for m: MeshInstance3D in n.find_children("*", "MeshInstance3D", true, false):
+		var b: AABB = m.global_transform * m.get_aabb()
+		bb = b if first else bb.merge(b)
+		first = false
+		m.visibility_range_end = 120
+	var s: float = wide / max(bb.size.x, bb.size.z)
+	n.scale *= s
+	n.position = -Vector3(bb.get_center().x, bb.position.y, bb.get_center().z) * s
+	hold.position = Vector3(x, hgt(x, z), z)
+	hold.rotation.y = ry
+	if solid:
+		var body := StaticBody3D.new()
+		var cs := CollisionShape3D.new()
+		var bs := BoxShape3D.new()
+		bs.size = bb.size * s
+		cs.shape = bs
+		cs.position.y = bb.size.y * s / 2
+		body.add_child(cs)
+		hold.add_child(body)
 
 # the Kwik Shop, from Seth's photo: a low tan store under a dark shingle roof, ice chest, gas sign on a pole
 func _kwik() -> void:
@@ -2418,17 +2451,46 @@ func _yards() -> void:
 	print("yard pieces ", total, " in ", bat.size(), " batches, driveway cars ", drivecars)
 
 # ---------- parked cars ----------
-const CAR := [["fh80", 5.0, PI, "Bodycolor"], ["light", 5.2, PI, "krmlghtbdy85_body"], ["shvan", 5.3, PI, "Body"], ["fhsw", 5.1, PI, "Body"], ["nego", 5.5, 0.0, "bodycolour"], ["fhcop", 5.1, PI, ""]]
+# PS1-style cars: model, length in metres, turn, paint jobs (one is picked per car)
+const CAR := [["car", 4.4, PI / 2, ["car_snow_red", "car_snow", "car_snow_blue", "car_snow_gray", "car_snowcovered_gray"]],
+	["car2", 4.7, PI / 2, ["car2", "car2_black", "car2_red"]],
+	["car4", 4.6, PI / 2, ["car4", "car4_grey", "car4_lightgrey"]],
+	["car3", 4.0, PI / 2, ["car3", "car3_red"]],
+	["car5", 5.1, PI / 2, ["car5", "car5_green", "car5_grey"]],
+	["car5_police", 5.1, PI / 2, ["car5_police"]],
+	["car8", 4.9, PI / 2, ["car8_grey", "car8"]]]
+var car_mats := {}
+
+func _psx_car(k: Array, pick: int) -> Node3D:
+	var skins: Array = k[3]
+	var skin: String = skins[pick % skins.size()]
+	if not car_mats.has(skin):
+		var m := StandardMaterial3D.new()
+		m.albedo_texture = load("res://assets/psx/cars/%s.png" % skin)
+		m.texture_filter = BaseMaterial3D.TEXTURE_FILTER_NEAREST
+		m.roughness = .7
+		m.cull_mode = BaseMaterial3D.CULL_DISABLED
+		car_mats[skin] = m
+	var mi := MeshInstance3D.new()
+	mi.mesh = load("res://assets/psx/cars/%s.obj" % k[0])
+	mi.material_override = car_mats[skin]
+	var n := Node3D.new()
+	n.add_child(mi)
+	return n
 var paints := {}
 
 func _cars() -> void:
 	var i := 0
 	for c in M.parked:
 		var k: Array = CAR[(i * 3 + 1) % 5]
+		var pick := i * 7 + 3
 		if c.size() > 4:
 			k = CAR[int(c[4])]     # a particular car, such as the cruiser
+			pick = 0
+		elif i % 6 == 0:
+			k = CAR[6]             # the odd van
 		i += 1
-		var n: Node3D = load("res://assets/cars/%s.glb" % k[0]).instantiate()
+		var n: Node3D = _psx_car(k, pick)
 		var holder := CharacterBody3D.new()
 		holder.add_child(n)
 		add_child(holder)
@@ -2454,18 +2516,6 @@ func _cars() -> void:
 		var col := Color(String(c[3]))
 		for m: MeshInstance3D in ms:
 			m.visibility_range_end = 170
-			if k[3] == "":
-				continue
-			for si in m.mesh.get_surface_count():
-				var mt := m.mesh.surface_get_material(si)
-				if mt and mt.resource_name == k[3]:
-					if not paints.has(col):
-						var p: StandardMaterial3D = mt.duplicate()
-						p.albedo_color = col
-						p.metallic = .25
-						p.roughness = .5
-						paints[col] = p
-					m.set_surface_override_material(si, paints[col])
 		var cs := CollisionShape3D.new()
 		var bs := BoxShape3D.new()
 		bs.size = Vector3(k[1] - .3, 1.2, 1.8)
